@@ -1261,7 +1261,7 @@ UI_SMALL static void kd_label(void)
 
 /* TRANSFORM's map (EDIT held): the keyboard as on the FM-1, each key's effect as a picture, the effects in six families
  * by colour (blue: repeat, yellow: time and speed, green: filters, pink: funny voices, purple: space, orange: move
- * and vanish); the effect playing lit, its name above */
+ * and vanish), the effect playing lit: a strip along the bottom, the robot transforming above it */
 static const uint16_t KD_FXICON[PUNCH_NFX][11] = {   /* 11 x 11, bit 10 the left */
     {0x1E0, 0x210, 0x408, 0x43E, 0x41C, 0x208, 0x050, 0x050, 0x070, 0x010, 0x010},
     {0x1E0, 0x210, 0x408, 0x43E, 0x41C, 0x208, 0x020, 0x050, 0x020, 0x050, 0x020},
@@ -1299,23 +1299,11 @@ UI_SMALL static void kd_fxicon(uint32_t fx, int32_t x, int32_t y, uint16_t c)
             if ((KD_FXICON[fx % PUNCH_NFX][j] >> (10u - i)) & 1u)
                 cv_pset(x + (int32_t)i, y + (int32_t)j, c);
 }
-UI_SMALL static void kd_fxmap(void)
+UI_SMALL static void kd_fxmap(void)                 /* a strip along the bottom: the robot stays in sight */
 {
     uint32_t k, pass;
     int32_t on = punch.req;
-    cv_rect(0, 28, 240, 212, C_BLACK);
-    if (on >= 0) {                                  /* the effect playing: its picture and name, big */
-        uint16_t c = KD_FAMCOL[KD_FXFAM[on % PUNCH_NFX]];
-        uint32_t i, j;
-        for (j = 0; j < 11u; j++)
-            for (i = 0; i < 11u; i++)
-                if ((KD_FXICON[on % PUNCH_NFX][j] >> (10u - i)) & 1u)
-                    cv_rect(8 + (int32_t)i * 4, 32 + (int32_t)j * 4, 4, 4, c);
-        kd_big(144, 44, PUNCH_NAME[on % PUNCH_NFX], text_w(&FONT_S, PUNCH_NAME[on % PUNCH_NFX]) * 2 <= 176 ? 2 : 1, c);
-    } else {
-        for (k = 0; k < 6u; k++)                    /* the six families' colours */
-            cv_rect(12 + (int32_t)k * 37, 52, 31, 8, KD_FAMCOL[k]);
-    }
+    cv_rect(0, 194, 240, 46, C_BLACK);
     for (pass = 0; pass < 2u; pass++)               /* white keys, then black keys over them */
         for (k = 0; k < 27u; k++) {
             int32_t fx = punch_fx_of_key(k), x = kd_kx[k], black = (int32_t)((kd_black >> k) & 1u);
@@ -1324,13 +1312,12 @@ UI_SMALL static void kd_fxmap(void)
                 continue;
             c = KD_FAMCOL[KD_FXFAM[fx]];
             if (!black) {
-                cv_rect(x, 82, 14, 156, fx == on ? C_WHITE : kd_light(c));
-                cv_rect(x, 82, 14, 4, c);
-                kd_fxicon((uint32_t)fx, x + 2, 216, fx == on ? c : C_BLACK);
+                cv_rect(x, 196, 14, 44, fx == on ? C_WHITE : kd_light(c));
+                kd_fxicon((uint32_t)fx, x + 2, 227, fx == on ? c : C_BLACK);
             } else {
-                cv_rect(x - 1, 82, 14, 92, C_BLACK);
-                cv_rect(x, 82, 12, 90, fx == on ? C_WHITE : rgb565_scale(c, 2u, 3u));
-                kd_fxicon((uint32_t)fx, x + 1, 156, fx == on ? c : C_WHITE);
+                cv_rect(x - 1, 196, 14, 26, C_BLACK);
+                cv_rect(x, 196, 12, 24, fx == on ? C_WHITE : rgb565_scale(c, 2u, 3u));
+                kd_fxicon((uint32_t)fx, x + 1, 205, fx == on ? c : C_WHITE);
             }
         }
 }
@@ -1338,9 +1325,7 @@ UI_SMALL static void kd_fxmap(void)
 UI_SMALL static void kd_scene(void)
 {
     uint32_t beat = 0, ph = song.playing ? kd_phase(&beat) : 0u, k;
-    if (fm1_in.buttons & (1u << panel.btn[B_EDIT])) {
-        kd_fxmap();
-    } else if (kd.step) {
+    if (kd.step) {
         kd_grid_step();
     } else {
         cv_rect(0, 28, 240, 212, C_BLACK);
@@ -1354,6 +1339,8 @@ UI_SMALL static void kd_scene(void)
             kd_big(152, KD_CY - 36, "Z", 2, C_WHITE);
         kd_label();
     }
+    if (fm1_in.buttons & (1u << panel.btn[B_EDIT]))
+        kd_fxmap();                                 /* TRANSFORM: the keys' effects */
     /* the top: the four friends (the one picked filled), the tempo and its beats, REC */
     cv_rect(0, 0, 240, 28, C_BLACK);
     for (k = 0; k < 4u; k++) {
