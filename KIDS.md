@@ -46,13 +46,32 @@
 | **REC** | 録音。止まっているときは画面に 4・3・2・1 が出てから録音開始。もう一度押すと録音おわり |
 | **REC を2秒長押し** | そのおともだちの録音を消す（ロボットがびっくり）|
 | **SEQ** | **ステップ入力モード** オン／オフ（下の説明） |
-| **EDIT** | もどす（もう一度押すとやりなおし） |
+| **EDIT（へんしん）** | **押しながら鍵盤＝エフェクト**（下の説明）。**軽く押す＝ランダムで1小節「へんしん！」** |
 | **GLO** | おまかせ：ドラムは ROCK → DISCO → HIP HOP → FUNK → LATIN → DANCE → MARCH → なし、ほかのおともだちはメロディ3つ → なし。止まっていたら自動でスタート |
 | **ARP** | キラキラ（アルペジエーター）オン／オフ |
 | **SAVE** | おともだちがねる（ミュート）／おきる |
-| **HOME** | ロボットのダンス：なし → JUMP → WAVE → ROBOT → SPIN → なし |
+| **HOME** | 軽く押す＝もどす（もう一度でやりなおし）。長押し＝ロボットのダンス：なし → JUMP → WAVE → ROBOT → SPIN → なし |
 | **OCT− / OCT+** | 音を低く／高く（ロボットが大きく／小さくなる）。両方同時でもとにもどる |
-| **HOME + SAVE を3秒長押し** | おとな用の通常 SLOOP に切りかえ（もう一度で ROBO BEAT に戻る） |
+
+### へんしん（EDIT）＝エフェクト
+
+SLOOP のパンチインエフェクト 27種類がそのまま使えます。**EDIT を押しながら鍵盤**を押すと、その鍵盤を押している間だけかかります
+（EDIT を押している間、鍵盤の LED が全部うっすら光り、かかっているエフェクトの鍵が明るく光ります）。
+
+| 鍵盤 | エフェクト |
+| --- | --- |
+| 白鍵 1〜16 | LOOP 4 / LOOP 8 / LOOP 16 / LOOP 32 / STUTTER / REVERSE / STOP / HALF / LOW / HIGH / PHONE / CRUSH / ALIAS / GATE / ECHO / WOBBLE |
+| 黒鍵 1〜11 | KILL LOW / KILL MID / KILL HIGH / REWIND / OCT UP / FLANGER / AUTO-PAN / FREEZE / LOOP 8T / MONO / FADE OUT |
+
+**EDIT を軽く押すだけ**だと、STUTTER / REVERSE / STOP / PHONE / CRUSH / ECHO / WOBBLE / REWIND / OCT UP / FREEZE から
+ランダムにひとつが1小節かかります。
+
+かかっている間、ロボットが**へんしん**します：REVERSE・REWIND＝逆さま、OCT UP・HIGH・PHONE＝ちっちゃく、
+STOP・HALF・FADE OUT＝とけてねむそう、FREEZE＝氷の色、LOW・KILL＝水の中の青、CRUSH・ALIAS＝色がチカチカ、
+LOOP・STUTTER＝ぶるぶる、WOBBLE・FLANGER・AUTO-PAN・ECHO＝大きくゆれる、GATE＝点滅、MONO＝灰色。
+エフェクト名はロボットの足もとに出ます。
+
+![transform](assets/kids/transform.png)
 
 ### ステップ入力（SEQ）
 
@@ -77,8 +96,8 @@ SEQ を押すと（SEQ が光る）、選んだおともだちのステップグ
 - `tests/kids_test.c` — ホスト上で実際の UI と音声エンジンを動かし、子どもの操作を再現するテスト。
   画面を `build/host/kids-*.ppm`、音を `build/host/kids-session.wav` に出力
 
-`-DFELUCCA_KIDS=0` でビルドすると元の SLOOP と同じになります。キッズ UI を足した分（約 9.3 KB）でもフラッシュに収まります
-（イメージ 581,068 B / 上限 581,564 B。残りは約 0.5 KB）。起動ロゴは SLOOP のビットマップの代わりにロボットを描画しています。
+ROBO BEAT は子どもモード専用です（以前あった「HOME + SAVE 3秒で大人用 SLOOP」は、容量を空けるため削除しました）。
+`-DFELUCCA_KIDS=0` でビルドすると元の SLOOP と同じになります。フラッシュは SLOOP の画面・メニューを外した分あいて、イメージ 505,608 B / 上限 581,564 B（空き約 76 KB）。起動ロゴは SLOOP のビットマップの代わりにロボットを描画しています。
 
 ## ビルドとテスト
 

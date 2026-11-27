@@ -1109,15 +1109,7 @@ UI_SMALL static void remote_poll(void)
 
 #if FELUCCA_KIDS
 UI_SMALL static void ui_input_sloop(void);
-UI_SMALL static void ui_input(void)
-{
-    if (kids_combo())                                   /* (ui_kids.c: HOME + SAVE 3 s, the way between) */
-        return;
-    if (kids_on)
-        kids_input();                                   /* the kids' panel */
-    else
-        ui_input_sloop();
-}
+UI_SMALL static void ui_input(void) { kids_input(); }   /* ROBO BEAT: the kids' panel only (ui_kids.c) */
 UI_SMALL static void ui_input_sloop(void)
 #else
 UI_SMALL static void ui_input(void)

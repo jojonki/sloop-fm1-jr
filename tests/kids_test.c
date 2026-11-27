@@ -28,6 +28,7 @@ static void kframes(uint32_t n) { while (n--) kframe(); }
 static void kpress(uint32_t b) { edges_btn |= BT(b); fm1_in.buttons |= BT(b); kframe(); }
 static void krelease(uint32_t b) { fm1_in.buttons &= ~BT(b); kframe(); }
 static void ktap(uint32_t b) { kpress(b); krelease(b); }
+static void khold(uint32_t b) { kpress(b); kframes(45); krelease(b); }
 static void kkey(uint32_t k, uint32_t n) { fm1_in.notes |= 1u << k; kframes(n); fm1_in.notes &= ~(1u << k); kframes(2); }
 static void kturn(uint32_t role, int32_t s) { encs[panel.enc[role]] += s * panel.dir[role]; kframe(); }
 static void shot(const char *name) { kframes(2); ppm(name); }   /* (drawn every other frame) */
@@ -152,20 +153,20 @@ int main(int argc, char **argv)
     check(kd.arm[1] > 0 && kd.look > 0, "kids: a key on the right: the robot looks there, raises its right hand");
     shot("kids-react");
     kframes(30);
-    ktap(B_HOME);
+    khold(B_HOME);
     kframes(40);
     check(kd.dance == 1, "kids: HOME: dance (JUMP)");
     shot("kids-dance-jump");
-    ktap(B_HOME);
+    khold(B_HOME);
     kframes(37);
     shot("kids-dance-wave");
-    ktap(B_HOME);
+    khold(B_HOME);
     kframes(41);
     shot("kids-dance-robot");
-    ktap(B_HOME);
+    khold(B_HOME);
     kframes(41);
     shot("kids-dance-spin");
-    ktap(B_HOME);
+    khold(B_HOME);
     check(kd.dance == 0, "kids: HOME: round to no dance");
 
     /* STEP mode (SEQ): the white keys are the steps, the black keys what they play */
@@ -224,8 +225,8 @@ int main(int argc, char **argv)
     kframes(80);
     krelease(B_REC);
     check(notes_in(&trk[2]) == 0 && !song.rec, "kids: REC held 2 s: the friend's loop is cleared");
-    ktap(B_EDIT);
-    check(notes_in(&trk[2]) > 0, "kids: EDIT: undo brings it back");
+    ktap(B_HOME);
+    check(notes_in(&trk[2]) > 0, "kids: HOME tapped: undo brings it back");
 
     /* the big moves: it turns to the keys, hearts for a new sound, star eyes when the whole band plays, it falls over
      * when the keys are mashed, and gets up again */
@@ -305,19 +306,33 @@ int main(int argc, char **argv)
     kkey(9, 3);
     check(!kd.sleep, "kids: a key wakes it");
 
-    /* HOME + SAVE 3 s: SLOOP, and back */
-    fm1_in.buttons |= BT(B_HOME) | BT(B_SAVE);
-    kframes(200);
-    fm1_in.buttons = 0;
-    kframes(5);
-    check(!kids_on && ly_bit[LY_FX] != 0, "kids: HOME + SAVE 3 s: the grown-up SLOOP (layers back)");
-    shot("kids-sloop");
-    fm1_in.buttons |= BT(B_HOME) | BT(B_SAVE);
-    kframes(200);
-    fm1_in.buttons = 0;
-    kframes(5);
-    check(kids_on && ly_bit[LY_FX] == 0, "kids: and back to kids");
-    check(!trk[2].p[P_MUTE] && kd.dance == 0 && !kd.step, "kids: the way there and back toggles nothing");
+    /* TRANSFORM (EDIT): held, the keys are the 27 effects, the robot transformed; tapped: one by chance for a bar */
+    ktap(B_PLAY);
+    kframes(10);
+    {
+        static const struct { uint8_t key, fx; const char *name; } FXK[4] = {
+            {9, PX_REV, "kids-fx-reverse"}, {10, PX_OCT, "kids-fx-octup"}, {17, PX_FREEZE, "kids-fx-freeze"},
+            {11, PX_STOP, "kids-fx-stop"}};
+        uint32_t j;
+        for (j = 0; j < 4u; j++) {
+            kpress(B_EDIT);
+            fm1_in.notes |= 1u << FXK[j].key;
+            kframes(8);
+            check(punch.req == FXK[j].fx, "kids: EDIT held + a key: its effect");
+            shot(FXK[j].name);
+            fm1_in.notes = 0;
+            kframes(3);
+            check(punch.req < 0, "kids: the key let go: the effect ends");
+            krelease(B_EDIT);
+        }
+    }
+    ktap(B_EDIT);
+    kframes(2);
+    check(kd.fx >= 0 && punch.req == kd.fx, "kids: EDIT tapped: a transformation by chance");
+    shot("kids-fx-tap");
+    kframes(140);
+    check(kd.fx < 0 && punch.req < 0, "kids: and it ends after a bar");
+    check(!trk[2].p[P_MUTE] && !kd.step, "kids: nothing else changed");
 
     /* random use: buttons, keys, knobs */
     {

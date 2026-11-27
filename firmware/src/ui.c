@@ -94,11 +94,11 @@ static struct {
     uint8_t graph_top;           /* the graph strip's top G_OY rows hold something */
 } ui;
 #ifndef FELUCCA_KIDS
-#define FELUCCA_KIDS 1           /* SLOOP KIDS (ui_kids.c): the kids' panel and screen at power-on; HOME + SAVE held 3 s: SLOOP */
+#define FELUCCA_KIDS 1           /* ROBO BEAT (ui_kids.c): the kids' panel and screen, the only one (SLOOP's own pages, layers
+                                  * and menu are left out of the build; FELUCCA_KIDS=0 builds SLOOP) */
 #endif
 #if FELUCCA_KIDS
-static uint8_t kids_on;
-static int kids_combo(void);
+#define kids_on 1
 static void kids_input(void);
 static void kids_leds(void);
 static void kids_draw(void);
