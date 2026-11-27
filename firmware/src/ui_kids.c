@@ -691,7 +691,8 @@ UI_SMALL static void kids_leds(void)
     led_put(punch.req >= 0 ? nl : dl, panel.btn[B_EDIT], 1);
     led_put(song.octave < 0 ? nl : dl, panel.btn[B_OCTDN], 1);
     led_put(song.octave > 0 ? nl : dl, panel.btn[B_OCTUP], 1);
-    if (kd.step) {                                  /* the steps on the white keys, the play head blinks; the pen */
+    if (kd.step) {                                  /* the steps of the row picked on the white keys, the play head blinks;
+                                                     * the black key of the row */
         for (k = 0; k < 27u; k++) {
             uint32_t on;
             if ((kd_black >> k) & 1u) {
@@ -699,11 +700,16 @@ UI_SMALL static void kids_leds(void)
                     keys |= 1u << k;
                 continue;
             }
-            on = is_drum(t) ? dstep_has(&t->dstep[kd_kw[k]], KD_PEN_LANE[kd.pen[TRK_DRUM] % 11u]) : kd_step_on(t, kd_kw[k], &n);
+            on = 0;                                 /* only the steps of the row picked (its sound, its note) */
+            if (is_drum(t)) {
+                on = dstep_has(&t->dstep[kd_kw[k]], KD_PEN_LANE[kd.pen[TRK_DRUM] % 11u]);
+            } else if (kd_step_on(t, kd_kw[k], &n)) {
+                const step_t *st = &t->step[kd_kw[k] & 15u];
+                for (n = 0; n < st->n && n < 4u; n++)
+                    on |= st->note[n] == kd_pen_note(song.sel % NTRK);
+            }
             if ((int32_t)kd_kw[k] == ph)
                 on = !on || blink;
-            else if (!on && is_drum(t) && dstep_mask(&t->dstep[kd_kw[k]]))
-                dim |= 1u << k;                     /* (another drum sound there) */
             if (on)
                 keys |= 1u << k;
         }
