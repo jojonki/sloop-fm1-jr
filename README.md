@@ -1,3 +1,27 @@
+# ROBO BEAT (sloop-fm1-jr)
+
+**A groovebox for small kids on the M-VAVE FM-1: a robot that dances to what you play, one button per job, a step grid you can see.**
+
+ROBO BEAT is a modified version of [SLOOP](https://github.com/isod89/sloop-fm1) 2.8.5 by isod89, which is itself based on
+[Felucca](https://github.com/hugelton/Felucca) by Leo Kuroshita / Hügelton Instruments. Like them it is free software under the
+GNU GPL, version 3 only (see `LICENSE` and `LICENSING.md`; the Hügelton assets keep their own terms).
+
+**Changes from SLOOP** (from November 2026, by jojonki):
+
+- a new kids' screen and controls (`firmware/src/ui_kids.c`, on by default with `FELUCCA_KIDS`): four tracks (piano, bass,
+  star, drums) picked with one button each, a robot that reacts to the music, a 4-ring loop view, a full-screen step grid
+  (SEQ), up to three punch-in effects at once (EDIT held), mute (SAVE) and solo (SAVE held), ready-made beats and tunes (GLO)
+- recording with an on-screen count-in and no click
+- small changes in `seq.c`, `punch.c`, `fx.c`, `core.h` for the above (marked `FELUCCA_KIDS` / "ROBO BEAT")
+- host tests in `tests/kids_test.c`
+
+How to use it (Japanese): **[KIDS.md](KIDS.md)**. Build: `bash ./build.sh`, then `python3 tools/fm1_install.py build/felucca.fwsc`.
+
+This is not an official SLOOP release: please report ROBO BEAT problems here, not to SLOOP.
+The SLOOP README follows unchanged.
+
+---
+
 <p align="center"><img src="assets/logo/sloop-logo.png" alt="SLOOP" width="420"></p>
 
 <p align="center"><b>A live groovebox firmware for the M-VAVE FM-1 — for any style.</b><br>
