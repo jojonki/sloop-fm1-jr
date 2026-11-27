@@ -78,6 +78,12 @@ static const uint8_t KD_TUNE[NPART][KD_NTUNE][16] = {
      {79, 0, 0, 76, 0, 0, 72, 0, 74, 0, 76, 0, 0, 0, 0, 0}},
 };
 static const char *const KD_DANCE_NAME[5] = {"STAND", "JUMP!", "WAVE!", "ROBOT!", "SPIN!"};
+/* TRANSFORM: the effects' six families and their colours (blue: repeat, yellow: time and speed, green: filters,
+ * pink: funny voices, purple: space, orange: move and vanish) */
+static const uint8_t KD_FXFAM[PUNCH_NFX] = {0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 3, 5, 4, 5,
+                                            2, 2, 2, 1, 1, 4, 5, 4, 0, 3, 5};
+static const uint16_t KD_FAMCOL[6] = {RGB(40, 124, 255), RGB(255, 198, 24), RGB(30, 204, 112), RGB(255, 90, 180),
+                                      RGB(170, 110, 255), RGB(255, 98, 26)};
 /* STEP mode, the black keys: the drum friend's 11 sounds (lanes), the others' 11 notes (C major pentatonic) */
 static const uint8_t KD_PEN_LANE[11] = {0, 2, 3, 4, 5, 7, 9, 10, 11, 13, 15};
 static const char *const KD_PEN_DRUM[11] = {"KICK", "SNARE", "CLAP", "HAT", "OPEN HAT", "RIM", "LOW TOM", "HI TOM",
@@ -128,7 +134,7 @@ static struct {
     uint32_t rnd;
 } kd;
 /* the keyboard as drawn: key k (0 = F3 .. 26 = G5): its x (left edge), black or not, its white key number */
-static uint8_t kd_kw[27];
+static uint8_t kd_kx[27], kd_kw[27];
 static uint32_t kd_black;                           /* bit per key */
 UI_SMALL static void kd_keys_init(void)
 {
@@ -138,8 +144,10 @@ UI_SMALL static void kd_keys_init(void)
         uint32_t pc = (53u + k) % 12u;
         if ((0x54Au >> pc) & 1u) {                  /* C# D# F# G# A# */
             kd_black |= 1u << k;
+            kd_kx[k] = (uint8_t)(w * 15u - 6u);
             kd_kw[k] = (uint8_t)(w - 1u);           /* (the white key left of it) */
         } else {
+            kd_kx[k] = (uint8_t)(w * 15u);
             kd_kw[k] = (uint8_t)w++;
         }
     }
@@ -530,7 +538,7 @@ UI_SMALL static void kids_input(void)
         if (punch.req != kd.fx_seen) {              /* an effect begins: its name */
             kd.fx_seen = punch.req;
             if (punch.req >= 0)
-                kd_say(PUNCH_NAME[punch.req % PUNCH_NFX], RGB(255, 80, 200));
+                kd_say(PUNCH_NAME[punch.req % PUNCH_NFX], KD_FAMCOL[KD_FXFAM[punch.req % PUNCH_NFX]]);
         }
     }
     /* REC: a tap records (or stops recording); held 2 s: the friend's loop is cleared (the tap undone first) */
@@ -1251,10 +1259,88 @@ UI_SMALL static void kd_label(void)
     }
 }
 
+/* TRANSFORM's map (EDIT held): the keyboard as on the FM-1, each key's effect as a picture, the effects in six families
+ * by colour (blue: repeat, yellow: time and speed, green: filters, pink: funny voices, purple: space, orange: move
+ * and vanish); the effect playing lit, its name above */
+static const uint16_t KD_FXICON[PUNCH_NFX][11] = {   /* 11 x 11, bit 10 the left */
+    {0x1E0, 0x210, 0x408, 0x43E, 0x41C, 0x208, 0x050, 0x050, 0x070, 0x010, 0x010},
+    {0x1E0, 0x210, 0x408, 0x43E, 0x41C, 0x208, 0x020, 0x050, 0x020, 0x050, 0x020},
+    {0x1E0, 0x210, 0x408, 0x43E, 0x41C, 0x208, 0x098, 0x1A0, 0x0B0, 0x0A8, 0x090},
+    {0x1E0, 0x210, 0x408, 0x43E, 0x41C, 0x208, 0x198, 0x044, 0x088, 0x050, 0x19C},
+    {0x000, 0x554, 0x554, 0x554, 0x554, 0x554, 0x554, 0x554, 0x554, 0x000, 0x000},
+    {0x000, 0x080, 0x180, 0x3FE, 0x7FF, 0x3FE, 0x180, 0x080, 0x000, 0x000, 0x000},
+    {0x000, 0x3FE, 0x3FE, 0x3FE, 0x3FE, 0x3FE, 0x3FE, 0x3FE, 0x3FE, 0x3FE, 0x000},
+    {0x100, 0x304, 0x108, 0x110, 0x12C, 0x042, 0x084, 0x108, 0x21E, 0x000, 0x000},
+    {0x000, 0x7C0, 0x020, 0x010, 0x010, 0x008, 0x008, 0x004, 0x006, 0x001, 0x000},
+    {0x000, 0x01F, 0x020, 0x040, 0x040, 0x080, 0x080, 0x100, 0x300, 0x400, 0x000},
+    {0x000, 0x38E, 0x7DF, 0x603, 0x603, 0x000, 0x0F8, 0x1FC, 0x3FE, 0x3FE, 0x000},
+    {0x000, 0x007, 0x004, 0x01C, 0x010, 0x070, 0x040, 0x1C0, 0x100, 0x700, 0x000},
+    {0x000, 0x000, 0x444, 0x2AA, 0x111, 0x000, 0x444, 0x2AA, 0x111, 0x000, 0x000},
+    {0x000, 0x71C, 0x514, 0x514, 0x514, 0x514, 0x514, 0x514, 0x5F7, 0x000, 0x000},
+    {0x000, 0x044, 0x622, 0x722, 0x7A2, 0x722, 0x622, 0x044, 0x000, 0x000, 0x000},
+    {0x000, 0x000, 0x180, 0x240, 0x421, 0x012, 0x00C, 0x000, 0x000, 0x000, 0x000},
+    {0x000, 0x000, 0x000, 0x000, 0x070, 0x070, 0x570, 0x277, 0x577, 0x077, 0x000},
+    {0x000, 0x700, 0x700, 0x700, 0x700, 0x700, 0x750, 0x727, 0x757, 0x707, 0x000},
+    {0x000, 0x700, 0x700, 0x700, 0x770, 0x770, 0x775, 0x772, 0x775, 0x770, 0x000},
+    {0x000, 0x000, 0x042, 0x0C6, 0x1CE, 0x3DE, 0x1CE, 0x0C6, 0x042, 0x000, 0x000},
+    {0x020, 0x070, 0x0F8, 0x1DC, 0x326, 0x020, 0x020, 0x020, 0x020, 0x020, 0x000},
+    {0x000, 0x318, 0x4A4, 0x042, 0x000, 0x318, 0x4A4, 0x042, 0x000, 0x000, 0x000},
+    {0x000, 0x000, 0x104, 0x306, 0x7FF, 0x306, 0x104, 0x000, 0x000, 0x000, 0x000},
+    {0x020, 0x124, 0x0A8, 0x070, 0x7FF, 0x070, 0x0A8, 0x124, 0x020, 0x000, 0x000},
+    {0x1E0, 0x210, 0x408, 0x43E, 0x41C, 0x208, 0x09C, 0x148, 0x088, 0x148, 0x088},
+    {0x000, 0x0E0, 0x1F0, 0x3F8, 0x3F8, 0x3F8, 0x1F0, 0x0E0, 0x000, 0x000, 0x000},
+    {0x000, 0x7FF, 0x7FC, 0x7F0, 0x7C0, 0x700, 0x400, 0x000, 0x000, 0x000, 0x000},
+};
+UI_SMALL static void kd_fxicon(uint32_t fx, int32_t x, int32_t y, uint16_t c)
+{
+    uint32_t i, j;
+    for (j = 0; j < 11u; j++)
+        for (i = 0; i < 11u; i++)
+            if ((KD_FXICON[fx % PUNCH_NFX][j] >> (10u - i)) & 1u)
+                cv_pset(x + (int32_t)i, y + (int32_t)j, c);
+}
+UI_SMALL static void kd_fxmap(void)
+{
+    uint32_t k, pass;
+    int32_t on = punch.req;
+    cv_rect(0, 28, 240, 212, C_BLACK);
+    if (on >= 0) {                                  /* the effect playing: its picture and name, big */
+        uint16_t c = KD_FAMCOL[KD_FXFAM[on % PUNCH_NFX]];
+        uint32_t i, j;
+        for (j = 0; j < 11u; j++)
+            for (i = 0; i < 11u; i++)
+                if ((KD_FXICON[on % PUNCH_NFX][j] >> (10u - i)) & 1u)
+                    cv_rect(8 + (int32_t)i * 4, 32 + (int32_t)j * 4, 4, 4, c);
+        kd_big(144, 44, PUNCH_NAME[on % PUNCH_NFX], text_w(&FONT_S, PUNCH_NAME[on % PUNCH_NFX]) * 2 <= 176 ? 2 : 1, c);
+    } else {
+        for (k = 0; k < 6u; k++)                    /* the six families' colours */
+            cv_rect(12 + (int32_t)k * 37, 52, 31, 8, KD_FAMCOL[k]);
+    }
+    for (pass = 0; pass < 2u; pass++)               /* white keys, then black keys over them */
+        for (k = 0; k < 27u; k++) {
+            int32_t fx = punch_fx_of_key(k), x = kd_kx[k], black = (int32_t)((kd_black >> k) & 1u);
+            uint16_t c;
+            if (black != (int32_t)pass || fx < 0)
+                continue;
+            c = KD_FAMCOL[KD_FXFAM[fx]];
+            if (!black) {
+                cv_rect(x, 82, 14, 156, fx == on ? C_WHITE : kd_light(c));
+                cv_rect(x, 82, 14, 4, c);
+                kd_fxicon((uint32_t)fx, x + 2, 216, fx == on ? c : C_BLACK);
+            } else {
+                cv_rect(x - 1, 82, 14, 92, C_BLACK);
+                cv_rect(x, 82, 12, 90, fx == on ? C_WHITE : rgb565_scale(c, 2u, 3u));
+                kd_fxicon((uint32_t)fx, x + 1, 156, fx == on ? c : C_WHITE);
+            }
+        }
+}
+
 UI_SMALL static void kd_scene(void)
 {
     uint32_t beat = 0, ph = song.playing ? kd_phase(&beat) : 0u, k;
-    if (kd.step) {
+    if (fm1_in.buttons & (1u << panel.btn[B_EDIT])) {
+        kd_fxmap();
+    } else if (kd.step) {
         kd_grid_step();
     } else {
         cv_rect(0, 28, 240, 212, C_BLACK);

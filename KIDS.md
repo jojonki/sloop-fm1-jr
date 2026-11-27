@@ -58,6 +58,20 @@
 SLOOP のパンチインエフェクト 27種類がそのまま使えます。**EDIT を押しながら鍵盤**を押すと、その鍵盤を押している間だけかかります
 （EDIT を押している間、鍵盤の LED が全部うっすら光り、かかっているエフェクトの鍵が明るく光ります）。
 
+**EDIT を押している間、画面がエフェクトの鍵盤マップになります。** 本体と同じ並びの鍵盤に、それぞれのエフェクトの絵が描いてあり、
+仲間ごとに色分けされています。押している鍵は白く光り、上に大きな絵と名前が出ます。
+
+| 色 | 仲間 | エフェクト |
+| --- | --- | --- |
+| 青 | くりかえす | LOOP 4 / 8 / 16 / 32 / 8T、STUTTER |
+| 黄 | じかん・はやさ | REVERSE、STOP、HALF、REWIND、OCT UP |
+| 緑 | こもる・シャリシャリ | LOW、HIGH、KILL LOW / MID / HIGH |
+| ピンク | へんな声 | PHONE、CRUSH、ALIAS、MONO |
+| 紫 | ひろがる | ECHO、FLANGER、FREEZE |
+| オレンジ | ゆれる・きえる | WOBBLE、AUTO-PAN、GATE、FADE OUT |
+
+![fxmap](assets/kids/fxmap.png)
+
 | 鍵盤 | エフェクト |
 | --- | --- |
 | 白鍵 1〜16 | LOOP 4 / LOOP 8 / LOOP 16 / LOOP 32 / STUTTER / REVERSE / STOP / HALF / LOW / HIGH / PHONE / CRUSH / ALIAS / GATE / ECHO / WOBBLE |
@@ -97,7 +111,7 @@ SEQ を押すと（SEQ が光る）、選んだおともだちのステップグ
   画面を `build/host/kids-*.ppm`、音を `build/host/kids-session.wav` に出力
 
 ROBO BEAT は子どもモード専用です（以前あった「HOME + SAVE 3秒で大人用 SLOOP」は、容量を空けるため削除しました）。
-`-DFELUCCA_KIDS=0` でビルドすると元の SLOOP と同じになります。フラッシュは SLOOP の画面・メニューを外した分あいて、イメージ 505,608 B / 上限 581,564 B（空き約 76 KB）。起動ロゴは SLOOP のビットマップの代わりにロボットを描画しています。
+`-DFELUCCA_KIDS=0` でビルドすると元の SLOOP と同じになります。フラッシュは SLOOP の画面・メニューを外した分あいて、イメージ 506,880 B 前後 / 上限 581,564 B（空き約 74 KB）。起動ロゴは SLOOP のビットマップの代わりにロボットを描画しています。
 
 ## ビルドとテスト
 
