@@ -28,7 +28,7 @@
  *   OCT- / OCT+     lower / higher (both: back to the middle)
  *
  * The keys play in C major, every key in tune: white keys as they are, a black key the white key below it (SNAP).
- * Recording counts in one bar with the click and quantises to the grid; a cleared or overwritten loop is one
+ * Recording counts in one bar (on screen, no click) and quantises to the grid; a cleared or overwritten loop is one
  * undo away. Everything is kept by SLOOP's autosave. */
 #ifndef UI_SMALL
 #define UI_SMALL
@@ -326,7 +326,7 @@ UI_SMALL static void kids_enter(void)
     rec_tempo = 1;                                  /* REC: a bar of counts at the tempo, never a free take */
     rec_count = 1;
     rec_quant_off = 0;
-    song.g[G_CLOCK] = CLICK_REC;                    /* the click while recording */
+    song.g[G_CLOCK] = 0;                            /* no click (too loud for kids): the counts are seen */
     arrangement_enabled = 0;
     song.solo = 0;
     for (i = 0; i < NPART; i++) {                   /* C major, every key in tune */

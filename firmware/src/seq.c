@@ -3330,7 +3330,9 @@ static void events_block(uint32_t n)
                     rec_begin();
             } else if (b != ci_beat) {
                 ci_beat = (uint8_t)b;
+#if !FELUCCA_KIDS                                   /* (ROBO BEAT: the counts are only seen) */
                 click_on(0);
+#endif
             }
         }
     }
