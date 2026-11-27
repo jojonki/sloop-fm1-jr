@@ -21,7 +21,8 @@
  *                   step on it / take it off
  *   EDIT            TRANSFORM: held, the keys are the 27 effects (each while its key is held), the robot transformed;
  *                   tapped: one by chance for a bar
- *   GLO             a ready-made loop for the friend (drums: 7 beats; the others: 3 tunes), then none
+ *   GLO             a ready-made loop for the friend (drums: 7 beats; the others: 3 tunes), then none; held 1 s: the
+ *                   ACID song (piano, bass, drums and the tempo; the star's loop stays). An empty project starts with it
  *   ARP             sparkle: the friend's arpeggiator on / off
  *   SAVE            the friend goes to sleep (mute) / wakes up; held: the friend alone (solo), held again: all
  *   HOME            tapped: undo (again: redo); held: the robot dances: off, JUMP, WAVE, ROBOT, SPIN
@@ -43,8 +44,8 @@ typedef struct { uint8_t eng; const char *name; } kd_snd_t;
 static const kd_snd_t KD_SND[NPART][KD_NSND] = {
     {{4, "GRAND PNO"}, {1, "MUSIC BOX"}, {1, "XYLOPHONE"}, {1, "MARIMBA"}, {1, "GLOCKEN"}, {10, "STEEL PAN"},
      {7, "SOUL ORGAN"}, {5, "CHOIR AAH"}},
-    {{0, "FUNK BASS"}, {4, "UP BASS"}, {3, "GB BASS"}, {10, "PLUCK BASS"}, {1, "FM BASS"}, {6, "FAT BASS"},
-     {5, "WOW BASS"}, {0, "MONO BASS"}},
+    {{0, "ACID 303"}, {4, "UP BASS"}, {3, "GB BASS"}, {10, "PLUCK BASS"}, {1, "FM BASS"}, {6, "FAT BASS"},
+     {5, "WOW BASS"}, {0, "FUNK BASS"}},
     {{3, "GAME LEAD"}, {5, "ROBOT"}, {0, "PAN FLUTE"}, {4, "LOFI FLUTE"}, {6, "ACCORDION"}, {10, "NYLON GTR"},
      {5, "HARMONICA"}, {5, "TALKBOX"}},
 };
@@ -64,6 +65,14 @@ static const uint16_t KD_BEAT[KD_NBEAT][10] = {
     {0x0101, 0xD010, 0, 0, 0, 0, 0, 0, 0x0001, 0},              /* MARCH */
 };
 static const char *const KD_BEAT_NAME[KD_NBEAT] = {"ROCK", "DISCO", "HIP HOP", "FUNK", "LATIN", "DANCE", "MARCH"};
+
+/* the ACID song: what an empty project starts with, and GLO held. A minor at 126: the 909 kit (four on the floor,
+ * the clap on 2 and 4, closed hats with an open one off the beat), the ACID 303 bass (accents loud), piano stabs */
+#define KD_ACID_BPM 126
+static const uint16_t KD_ACID_BEAT[10] = {0x1111, 0, 0x1010, 0xBBBB, 0x4444, 0, 0, 0, 0, 0};
+static const uint8_t KD_ACID_BASS[16] = {45, 45, 57, 0, 45, 0, 55, 57, 45, 45, 0, 52, 57, 0, 48, 55};
+#define KD_ACID_ACC 0x1084u                         /* the bass's accents: steps 2, 7, 12 */
+static const uint8_t KD_ACID_STAB[3][4] = {{2, 57, 60, 64}, {7, 57, 60, 64}, {12, 55, 59, 62}};   /* step, chord */
 
 /* ready-made tunes (SEQ): 16 steps, a MIDI note or 0 (rest); the piano friend's first one plays chords */
 #define KD_NTUNE 3u
@@ -113,8 +122,8 @@ static struct {
     uint32_t fx_seen;                               /* the effects last seen playing (punch_on_mask) */
     uint8_t fx_pop;                                 /* the label shows their names */
     uint32_t home_t0, edit_t0, fx_end;
-    uint8_t save_on;                                /* SAVE down (since save_t0) */
-    uint32_t save_t0;
+    uint8_t save_on, glo_on;                        /* SAVE, GLO down (since save_t0, glo_t0) */
+    uint32_t save_t0, glo_t0;
     uint32_t rec_t0, idle_ms, step_sess;
     uint8_t rec_prev, wait_prev;
     uint8_t aud_on, aud_trk, aud_note, aud_key;     /* a note heard from the UI (a sound picked), the black key holding it
@@ -305,6 +314,54 @@ UI_SMALL static void kd_tune(uint32_t f, uint32_t n)  /* n = 0: none, else KD_TU
     }
 }
 
+UI_SMALL static void kd_song(int now)              /* now: GLO held (undo, say it, play); else the empty project */
+{
+    uint32_t s, l, f;
+    for (f = 0; f < NTRK; f++)
+        if (f != 2u && now)                         /* (the star's loop is left: the child's own) */
+            undo_mark(&trk[f], (undo_sess += 4u) | 3u);
+    kd_load(0, 0);                                  /* GRAND PNO, ACID 303, the 909 kit */
+    kd_load(1, 0);
+    kd_load(TRK_DRUM, 2);
+    fm1_irq_off();
+    for (f = 0; f < NTRK; f++)
+        if (f != 2u) {
+            steps_clear(&trk[f]);
+            trk[f].p[P_SLEN] = 16;
+        }
+    for (l = 0; l < 10u; l++)
+        for (s = 0; s < 16u; s++)
+            if ((KD_ACID_BEAT[l] >> s) & 1u)
+                dstep_set(&TDRUM->dstep[s], KD_LANE[l], LV_NORM, 0);
+    for (s = 0; s < 16u; s++)
+        if (KD_ACID_BASS[s]) {
+            step_t *st = &trk[1].step[s];
+            st->time = ST_NOTE;
+            st->note[0] = KD_ACID_BASS[s];
+            st->n = 1;
+            st->vel = (uint8_t)((KD_ACID_ACC >> s) & 1u ? 127 : 88);
+        }
+    for (l = 0; l < 3u; l++) {
+        step_t *st = &trk[0].step[KD_ACID_STAB[l][0]];
+        st->time = ST_NOTE;
+        st->note[0] = KD_ACID_STAB[l][1];
+        st->note[1] = KD_ACID_STAB[l][2];
+        st->note[2] = KD_ACID_STAB[l][3];
+        st->n = 3;
+        st->vel = 84;
+    }
+    song.g[G_BPM] = KD_ACID_BPM;
+    fm1_irq_on();
+    kd.beat = 0;
+    kd.tune[0] = kd.tune[1] = 0;
+    if (now) {
+        kd_say("ACID!", TE_COL_DEF[1]);
+        kd.star_t = 30;
+        if (!song.playing)
+            transport_req = 1;
+    }
+}
+
 /* ------------------------------------------------------- enter / leave --- */
 UI_SMALL static void kd_step_mode(int on);
 UI_SMALL static void kids_enter(void)
@@ -337,9 +394,11 @@ UI_SMALL static void kids_enter(void)
     }
     song.g[G_BPM] = (int16_t)clamp(song.g[G_BPM], 60, 180);
     song.octave = 0;
-    if (project_empty())
+    if (project_empty()) {                          /* a new FM-1: the sounds of the lists, the ACID song ready */
         for (i = 0; i < NTRK; i++)
             kd_load(i, 0);
+        kd_song(0);
+    }
     for (i = 0; i < NTRK; i++)
         kd_snd_sync(i);
     led_pos_init();
@@ -607,6 +666,29 @@ UI_SMALL static void kids_input(void)
             kd.fx_seen = m;
         }
     }
+    /* GLO: a tap (let go within 1 s) the next ready-made loop; held 1 s: the ACID song */
+    {
+        uint32_t gb = 1u << panel.btn[B_GLO];
+        if (pressed & gb) {
+            kd.glo_on = 1;
+            kd.glo_t0 = fm1_ms;
+        }
+        if (kd.glo_on && (fm1_in.buttons & gb)) {
+            if (fm1_ms - kd.glo_t0 >= 1000u) {
+                kd_song(1);
+                kd.glo_on = 0;
+            }
+        } else if (kd.glo_on) {                     /* let go before: a ready-made loop for the friend */
+            kd.glo_on = 0;
+            if (song.sel == TRK_DRUM) {
+                kd.beat = (uint8_t)((kd.beat + 1u) % (KD_NBEAT + 1u));
+                kd_beat(kd.beat);
+            } else {
+                kd.tune[song.sel] = (uint8_t)((kd.tune[song.sel] + 1u) % (KD_NTUNE + 1u));
+                kd_tune(song.sel, kd.tune[song.sel]);
+            }
+        }
+    }
     /* REC: a tap records (or stops recording); held 2 s: the friend's loop is cleared (the tap undone first) */
     if (pressed & rb) {
         kd.rec_on = 1;
@@ -650,15 +732,6 @@ UI_SMALL static void kids_input(void)
         case B_SCL: track_select(1); break;
         case B_ENV: track_select(2); break;
         case B_LFO: track_select(3); break;
-        case B_GLO:                                 /* a ready-made loop for the friend */
-            if (song.sel == TRK_DRUM) {
-                kd.beat = (uint8_t)((kd.beat + 1u) % (KD_NBEAT + 1u));
-                kd_beat(kd.beat);
-            } else {
-                kd.tune[song.sel] = (uint8_t)((kd.tune[song.sel] + 1u) % (KD_NTUNE + 1u));
-                kd_tune(song.sel, kd.tune[song.sel]);
-            }
-            break;
         case B_SEQ:                                 /* STEP mode on / off */
             kd_step_mode(!kd.step);
             kd_say(kd.step ? "STEP" : "PLAY", C_WHITE);

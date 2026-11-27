@@ -79,6 +79,18 @@ int main(int argc, char **argv)
     kids_enter();
     check(kids_on && trk[0].p[P_SCALE] == 1 && trk[0].p[P_QUANT] == 1, "kids: on at power-on, C major SNAP");
     check(kd.snd[0] == 0 && trk[0].eng_req == 4u, "kids: an empty project starts on the first sounds (GRAND PNO)");
+    check(kd.snd[1] == 0 && str_eq(ENGINES[trk[1].eng_req]->presets[trk[1].preset].name, "ACID 303") && kd.snd[TRK_DRUM] == 2u
+          && notes_in(TDRUM) > 0 && notes_in(&trk[1]) > 0 && trk[0].step[2].n == 3 && notes_in(&trk[2]) == 0
+          && song.g[G_BPM] == KD_ACID_BPM && !song.playing, "kids: an empty project starts with the ACID song, stopped");
+    kframes(30);
+    shot("kids-acid");
+    fm1_irq_off();                                   /* (the rest from an empty loop, at 100) */
+    for (f = 0; f < NTRK; f++)
+        steps_clear(&trk[f]);
+    fm1_irq_on();
+    song.g[G_BPM] = 100;
+    kd_load(TRK_DRUM, 0);
+    kframes(10);
     shot("kids-idle");
 
     /* the keys always play: a white key, a black key (snapped into C major), FX held (no punch-in layer) */
@@ -430,6 +442,22 @@ int main(int argc, char **argv)
     kframes(140);
     check(kd.fx < 0 && punch.req < 0, "kids: and it ends after a bar");
     check(!trk[2].p[P_MUTE] && !kd.step, "kids: nothing else changed");
+
+    {   /* GLO held 1 s: the ACID song, the star's loop kept */
+        uint32_t t0 = fm1_ms, star;
+        ktap(B_ENV);
+        ktap(B_GLO);
+        star = notes_in(&trk[2]);
+        kpress(B_GLO);
+        while (fm1_ms - t0 < 1400u)
+            kframe();
+        krelease(B_GLO);
+        check(song.playing && song.g[G_BPM] == KD_ACID_BPM && trk[1].step[2].vel == 127 && trk[1].step[3].n == 0
+              && notes_in(&trk[2]) == star && star > 0 && str_eq(kd.pop_txt, "ACID!") && kd.beat == 0,
+              "kids: GLO held: the ACID song plays, the star's loop stays");
+        kframes(30);
+        shot("kids-acid-glo");
+    }
 
     /* random use: buttons, keys, knobs */
     {
