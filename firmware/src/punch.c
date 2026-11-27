@@ -444,6 +444,224 @@ static void punch_process(int32_t *l, int32_t *r, uint32_t n)
     }
 }
 
+#if FELUCCA_KIDS
+/* ROBO BEAT: up to three effects at once. The engine above plays one effect of any kind; two more slots after it play
+ * the effects that need no ring (filters, kills, PHONE, CRUSH, ALIAS, GATE, AUTO-PAN, MONO, FADE OUT), in a row. The
+ * keys (punch_key_down / punch_key_up, from seq.c) share them out: a ring effect always goes to the engine (one at a time) */
+#define PUNCH_AUX 2u
+typedef struct {
+    volatile int8_t req;          /* effect asked for (-1 none) */
+    uint32_t keybit;              /* the key holding it */
+    int8_t cur;                   /* effect playing (fading out when req differs) */
+    int32_t g;                    /* wet gain Q15 */
+    uint32_t t, gp, lfo, fv;
+    int32_t held_l, held_r, hn, cut;
+    int32_t f1l, f2l, f1r, f2r, f3l, f4l;
+    int32_t z[8][2];
+} px_aux_t;
+static px_aux_t punch_aux[PUNCH_AUX] = {{.req = -1, .cur = -1}, {.req = -1, .cur = -1}};
+static int px_stereo(int32_t fx)                    /* an effect of the mix as it comes: no ring */
+{
+    return fx == PX_LPF || fx == PX_HPF || fx == PX_TEL || fx == PX_CRUSH || fx == PX_DOWN || fx == PX_GATE ||
+           (fx >= PX_KLOW && fx <= PX_KHIGH) || fx == PX_PAN || fx == PX_MONO || fx == PX_FADE;
+}
+static void punch_aux_start(px_aux_t *a, int32_t fx)
+{
+    uint32_t beat = beat_samples();
+    a->cur = (int8_t)fx;
+    a->t = 0;
+    a->hn = 0;
+    a->cut = 127 << 8;
+    a->f1l = a->f2l = a->f1r = a->f2r = a->f3l = a->f4l = 0;
+    memset(a->z, 0, sizeof a->z);
+    a->fv = 32767u << 8;
+    a->lfo = fx == PX_PAN && song.playing ? clk_samples() * (0xFFFFFFFFu / beat) : 0u;
+}
+static void punch_aux_process(px_aux_t *a, int32_t *l, int32_t *r, uint32_t n)
+{
+    static int32_t kl[CTL], kr[CTL];
+    static tsvf_t klo, khi;
+    int32_t want = a->req, fx, pstep;
+    uint32_t i, beat, step, binc, fdec;
+    tsvf_t c1, c2;
+    if (a->cur < 0 && want < 0)
+        return;
+    if (a->cur < 0)
+        punch_aux_start(a, want);
+    fx = a->cur;
+    beat = beat_samples();
+    step = beat / 4u ? beat / 4u : 1u;
+    binc = 0xFFFFFFFFu / beat;
+    fdec = (32767u << 8) / (2u * beat);
+    if (fx == PX_GATE)
+        a->gp = (song.playing ? clk_samples() : a->t) % step;
+    if (fx == PX_LPF && a->g > 0)
+        a->cut = a->cut > (34 << 8) ? a->cut - 96 : 34 << 8;
+    if (fx == PX_HPF && a->g > 0)
+        a->cut = a->cut > (88 << 8) ? a->cut - 64 : 88 << 8;
+    if (fx >= PX_KLOW && fx <= PX_KHIGH) {
+        if (!klo.a1) {
+            tsvf_coef(&klo, 43 << 8, 40);
+            tsvf_coef(&khi, 89 << 8, 40);
+        }
+        if (n > CTL)
+            return;
+        px_kill_run(fx, &klo, &khi, l, kl, n, &a->z[0]);
+        px_kill_run(fx, &klo, &khi, r, kr, n, &a->z[4]);
+    } else {
+        tsvf_coef(&c1, fx == PX_LPF ? a->cut : fx == PX_HPF ? (127 << 8) - a->cut + (40 << 8) : 96 << 8, 90);
+        tsvf_coef(&c2, 58 << 8, 40);
+    }
+    {
+        int32_t f = (int32_t)song.g[G_FXFADE];
+        pstep = 512 / (1 + (f < 0 ? 0 : f > 15 ? 15 : f) * 17);
+        if (pstep < 1)
+            pstep = 1;
+    }
+    for (i = 0; i < n; i++) {
+        int32_t x = l[i], y = r[i], wl = x, wr = y, m = (x + y) >> 1;
+        uint32_t target = want == fx ? 32767u : 0u;
+        switch (fx) {
+        case PX_LPF:
+            wl = tsvf_lp(&c1, x >> 1, &a->f1l, &a->f2l) << 1;
+            wr = tsvf_lp(&c1, y >> 1, &a->f1r, &a->f2r) << 1;
+            break;
+        case PX_HPF:
+            wl = x - (tsvf_lp(&c1, x >> 1, &a->f1l, &a->f2l) << 1);
+            wr = y - (tsvf_lp(&c1, y >> 1, &a->f1r, &a->f2r) << 1);
+            break;
+        case PX_TEL: {
+            int32_t b = tsvf_lp(&c1, m >> 1, &a->f1l, &a->f2l);
+            b -= tsvf_lp(&c2, b, &a->f3l, &a->f4l);
+            wl = wr = softclip(b << 2) >> 1;
+            break;
+        }
+        case PX_CRUSH:
+            wl = x >= 0 ? x & ~0x7FF : -((-x) & ~0x7FF);
+            wr = y >= 0 ? y & ~0x7FF : -((-y) & ~0x7FF);
+            break;
+        case PX_DOWN:
+            if (--a->hn <= 0) {
+                a->hn = 8;
+                a->held_l = x;
+                a->held_r = y;
+            }
+            wl = a->held_l;
+            wr = a->held_r;
+            break;
+        case PX_GATE: {
+            uint32_t p = a->gp;
+            int32_t gg = p < step / 2u ? 32767 : 0;
+            a->gp = p + 1u >= step ? 0u : p + 1u;
+            if (p < 64u) gg = (int32_t)p * 512;
+            else if (p >= step / 2u && p < step / 2u + 64u) gg = 32767 - (int32_t)(p - step / 2u) * 512;
+            wl = ((x >> 3) * gg) >> 12;
+            wr = ((y >> 3) * gg) >> 12;
+            break;
+        }
+        case PX_KLOW:
+        case PX_KMID:
+        case PX_KHIGH:
+            wl = kl[i & (CTL - 1u)];
+            wr = kr[i & (CTL - 1u)];
+            break;
+        case PX_PAN: {
+            uint32_t q = (uint32_t)(((sine_i(a->lfo) * 28000) >> 15) + 32768) << 14;
+            int32_t gl = (sine_i(q + 0x40000000u) * 46341) >> 15, gr = (sine_i(q) * 46341) >> 15;
+            a->lfo += binc;
+            wl = ((m >> 4) * gl) >> 11;
+            wr = ((m >> 4) * gr) >> 11;
+            break;
+        }
+        case PX_MONO:
+            wl = wr = m;
+            break;
+        case PX_FADE: {
+            int32_t v = (int32_t)(a->fv >> 8), gq = (v * v) >> 15;
+            a->fv = a->fv > fdec ? a->fv - fdec : 0u;
+            wl = ((x >> 3) * gq) >> 12;
+            wr = ((y >> 3) * gq) >> 12;
+            break;
+        }
+        default:
+            break;
+        }
+        if ((uint32_t)a->g < target)
+            a->g = a->g + pstep > 32767 ? 32767 : a->g + pstep;
+        else if ((uint32_t)a->g > target)
+            a->g = a->g < pstep ? 0 : a->g - pstep;
+        l[i] = x + ((((wl - x) >> 3) * (a->g >> 3)) >> 9);
+        r[i] = y + ((((wr - y) >> 3) * (a->g >> 3)) >> 9);
+        a->t++;
+        if (a->g == 0 && want != fx) {
+            a->cur = -1;
+            return;                                 /* (the next block starts the next one) */
+        }
+    }
+}
+static void punch_aux_mix(int32_t *l, int32_t *r, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < PUNCH_AUX; i++)
+        punch_aux_process(&punch_aux[i], l, r, n);
+}
+/* the effects playing or asked for: bit per effect */
+static uint32_t punch_on_mask(void)
+{
+    uint32_t i, m = punch.req >= 0 ? 1u << punch.req : 0u;
+    for (i = 0; i < PUNCH_AUX; i++)
+        if (punch_aux[i].req >= 0)
+            m |= 1u << punch_aux[i].req;
+    return m;
+}
+/* a key with EDIT held: its effect on, beside the others (3 at most) */
+static void punch_key_down(int32_t fx, uint32_t kb)
+{
+    uint32_t i;
+    if (punch.req == fx) {
+        punch.keybit = kb;
+        return;
+    }
+    for (i = 0; i < PUNCH_AUX; i++)
+        if (punch_aux[i].req == fx) {
+            punch_aux[i].keybit = kb;
+            return;
+        }
+    if (!px_stereo(fx) || punch.req < 0) {          /* a ring effect, or the engine free: the engine */
+        if (punch.req >= 0 && px_stereo(punch.req))   /* (what it plays moves to a slot, if one is free) */
+            for (i = 0; i < PUNCH_AUX; i++)
+                if (punch_aux[i].req < 0) {
+                    punch_aux[i].req = punch.req;
+                    punch_aux[i].keybit = punch.keybit;
+                    break;
+                }
+        punch.req = (int8_t)fx;
+        punch.keybit = kb;
+        return;
+    }
+    for (i = 0; i < PUNCH_AUX; i++)
+        if (punch_aux[i].req < 0)
+            break;
+    if (i == PUNCH_AUX)                             /* three already: a 4th key does nothing */
+        return;
+    punch_aux[i].req = (int8_t)fx;
+    punch_aux[i].keybit = kb;
+}
+static void punch_key_up(uint32_t kb)
+{
+    uint32_t i;
+    if (punch.keybit == kb) {
+        punch.keybit = 0;
+        punch.req = -1;
+    }
+    for (i = 0; i < PUNCH_AUX; i++)
+        if (punch_aux[i].keybit == kb) {
+            punch_aux[i].keybit = 0;
+            punch_aux[i].req = -1;
+        }
+}
+#endif
+
 /* a key (0..26, from F3) -> its white key index 0..15, -1 = a black key (the layers' steps use it too) */
 static int32_t punch_key(uint32_t k)
 {

@@ -291,6 +291,28 @@ int main(int argc, char **argv)
     ktap(B_SAVE);
     check(trk[2].p[P_MUTE] == 1, "kids: SAVE: the friend sleeps (mute)");
     shot("kids-mute");
+    {   /* asleep, a sound picked is still heard (a check), then it sleeps again */
+        uint32_t n, q, held = 1;
+        ktap(B_SEQ);
+        fm1_in.notes |= 1u << 8;                     /* a black key: SO */
+        for (n = 0; n < 10u; n++) {
+            for (q = 0; q < 50u; q++)
+                ui_input();
+            kframe();
+            held &= voices_on(&trk[2]) > 0 && trk_peek == 4u;
+        }
+        check(held, "kids: asleep: a black key in STEP is still heard");
+        shot("kids-mute-step");
+        fm1_in.notes = 0;
+        kframes(3);
+        check(trk_peek == 0 && trk_silent(&trk[2]), "kids: let go: asleep again");
+        kturn(EN_PRESET, 1);
+        check(kd.aud_on && trk_peek == 4u && !trk_silent(&trk[2]), "kids: asleep: a new sound is heard");
+        kturn(EN_PRESET, -1);
+        kframes(30);
+        check(trk_peek == 0, "kids: (for a moment)");
+        ktap(B_SEQ);
+    }
     ktap(B_SAVE);
     check(trk[2].p[P_MUTE] == 0, "kids: SAVE again: awake");
     ktap(B_ARP);
@@ -348,6 +370,29 @@ int main(int argc, char **argv)
             check(punch.req < 0, "kids: the key let go: the effect ends");
             krelease(B_EDIT);
         }
+    }
+    {   /* three effects at once (a ring effect and two more); a 4th key does nothing */
+        kpress(B_EDIT);
+        fm1_in.notes |= 1u << 14;                    /* LOW */
+        kframes(4);
+        fm1_in.notes |= 1u << 9;                     /* REVERSE: the engine; LOW moves to a slot */
+        kframes(4);
+        fm1_in.notes |= 1u << 19;                    /* CRUSH */
+        kframes(4);
+        fm1_in.notes |= 1u << 23;                    /* GATE: a 4th */
+        kframes(8);
+        check(punch.req == PX_REV && punch_on_mask() == ((1u << PX_REV) | (1u << PX_LPF) | (1u << PX_CRUSH)),
+              "kids: EDIT + three keys: three effects at once, not a 4th");
+        check(punch_aux[0].cur >= 0 && punch_aux[1].cur >= 0, "kids: (the two slots play)");
+        shot("kids-fx-three");
+        fm1_in.notes &= ~(1u << 14);
+        kframes(4);
+        check(punch_on_mask() == ((1u << PX_REV) | (1u << PX_CRUSH)), "kids: one key let go: its effect alone ends");
+        fm1_in.notes = 0;
+        kframes(30);
+        check(punch_on_mask() == 0 && punch.cur < 0 && punch_aux[0].cur < 0 && punch_aux[1].cur < 0,
+              "kids: all let go: the mix comes back");
+        krelease(B_EDIT);
     }
     ktap(B_EDIT);
     kframes(2);

@@ -93,10 +93,7 @@ static struct {
     uint32_t graph_sig, head_sig, foot_sig, frame;
     uint8_t graph_top;           /* the graph strip's top G_OY rows hold something */
 } ui;
-#ifndef FELUCCA_KIDS
-#define FELUCCA_KIDS 1           /* ROBO BEAT (ui_kids.c): the kids' panel and screen, the only one (SLOOP's own pages, layers
-                                  * and menu are left out of the build; FELUCCA_KIDS=0 builds SLOOP) */
-#endif
+/* FELUCCA_KIDS: core.h */
 #if FELUCCA_KIDS
 #define kids_on 1
 static void kids_input(void);

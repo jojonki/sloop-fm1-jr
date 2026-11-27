@@ -2205,8 +2205,12 @@ static void key_down(uint32_t k)
         int32_t fx = punch_fx_of_key(k);
         kb_kind[k] = KS_FX;
         if (fx >= 0 && fx < (int32_t)PUNCH_NFX) {
+#if FELUCCA_KIDS
+            punch_key_down(fx, 1u << k);            /* (ROBO BEAT: up to three at once) */
+#else
             punch.req = (int8_t)fx;
             punch.keybit = 1u << k;
+#endif
         }
         return;
     }
@@ -2326,10 +2330,14 @@ static void key_up(uint32_t k)
     kb_kind[k] = KS_NONE;
     switch (kind) {
     case KS_FX:
+#if FELUCCA_KIDS
+        punch_key_up(1u << k);
+#else
         if (punch.keybit == 1u << k) {                /* its key is up: the mix comes back */
             punch.keybit = 0;
             punch.req = -1;
         }
+#endif
         return;
     case KS_UI:
         lk_push(kb_nt[k][0], k, 0);

@@ -14,6 +14,10 @@
 enum { V_POLY, V_MONO, V_LEGATO, V_UNISON };   /* P_VOICE */
 #define NSTEP 64
 #define HALF_FRAMES 256          /* I2S half buffer: 5.8 ms at 44.1 kHz */
+#ifndef FELUCCA_KIDS
+#define FELUCCA_KIDS 1           /* ROBO BEAT (ui_kids.c): the kids' panel and screen, the only one (SLOOP's own pages, layers
+                                  * and menu are left out of the build; FELUCCA_KIDS=0 builds SLOOP) */
+#endif
 #ifndef FELUCCA_SLICE
 #define FELUCCA_SLICE 0          /* the SLICE engine (eng_slice.c): kept in the tree, not built by default */
 #endif
@@ -396,9 +400,12 @@ static inline int32_t send_thr(int32_t s, int32_t g) { return g ? s + (((127 * 2
 #define TDRUM (&trk[TRK_DRUM])
 static int is_drum(const track_t *t) { return t == TDRUM; }
 /* silent: MUTE, or another track is soloed */
+static volatile uint8_t trk_peek;  /* ROBO BEAT: tracks heard for now though muted (a sound being picked), bit per track */
 static int trk_silent(const track_t *t)
 {
     uint32_t i = (uint32_t)(t - trk);
+    if ((trk_peek >> i) & 1u)
+        return 0;
     return t->p[P_MUTE] || (song.solo && !((song.solo >> i) & 1u));
 }
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")   /* slot store before the index update */
