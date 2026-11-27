@@ -457,6 +457,17 @@ int main(int argc, char **argv)
               "kids: GLO held: the ACID song plays, the star's loop stays");
         kframes(30);
         shot("kids-acid-glo");
+        {   /* a bar of it, every drawn frame (the README's animation) */
+            uint32_t n;
+            char nm[32];
+            for (n = 0; n < 120u; n++) {
+                kframe();
+                if (n % 2u == 1u) {
+                    snprintf(nm, sizeof nm, "kids-acid-%02u", n / 2u);
+                    ppm(nm);
+                }
+            }
+        }
     }
 
     /* random use: buttons, keys, knobs */
