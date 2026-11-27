@@ -204,6 +204,29 @@ int main(int argc, char **argv)
     check(voices_on(&trk[2]) <= NVOICE && song.playing, "kids: STEP: the loop plays from the first step");
     kframes(20);
     shot("kids-step-star");
+    {   /* a black key picks the sound and plays it while held, as on the FM-1, where ui_input runs many times a frame */
+        uint32_t n, q, held = 1;
+        ktap(B_PLAY);                                /* (stopped: the preview alone) */
+        kframes(10);
+        fm1_in.notes |= 1u << 13;                    /* the 6th black key: DO2 */
+        for (n = 0; n < 30u; n++) {
+            for (q = 0; q < 200u; q++)
+                ui_input();
+            kframe();
+            held &= kd.aud_on && voices_on(&trk[2]) > 0;
+        }
+        check(held && kd.pen[2] == 5u, "kids: STEP: a black key: its sound heard as long as it is held");
+        fm1_in.notes = 0;
+        kframes(3);
+        check(!kd.aud_on, "kids: STEP: the black key let go: the sound ends");
+        kturn(EN_PRESET, 1);
+        check(kd.aud_on, "kids: a new sound: heard at once");
+        kturn(EN_PRESET, -1);
+        kframes(30);
+        check(!kd.aud_on, "kids: (for a moment)");
+        ktap(B_PLAY);                                /* (playing again, as before) */
+        kframes(5);
+    }
     ktap(B_SEQ);
     check(!kd.step && ly_lock == LY_PLAY, "kids: SEQ again: playing the keys");
     kkey(7, 3);

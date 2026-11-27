@@ -113,7 +113,9 @@ static struct {
     uint32_t home_t0, edit_t0, fx_end;
     uint32_t rec_t0, idle_ms, step_sess;
     uint8_t rec_prev, wait_prev;
-    uint8_t aud_on, aud_trk, aud_note, aud_t;       /* STEP mode: a note heard from the UI, its time left */
+    uint8_t aud_on, aud_trk, aud_note, aud_key;     /* a note heard from the UI (a sound picked), the black key holding it
+                                                     * (0xFF: none, it ends at aud_end) */
+    uint32_t aud_end;
     int16_t hy, hv;                                 /* the hop: height and speed (1/16 px) */
     int16_t arm[2], joy, surprise;
     uint8_t hand_t[2], kick, nod, leg_t, leg, hat_t;   /* what the music does to it: a hand, the knees, the head, a foot */
@@ -354,7 +356,8 @@ UI_SMALL static void kd_aud_off(void)
         kd.aud_on = 0;
     }
 }
-UI_SMALL static void kd_aud(uint32_t f, uint32_t note)       /* hear a note or a drum sound (lane) now */
+UI_SMALL static void kd_aud(uint32_t f, uint32_t note)       /* hear a note or a drum sound (lane) now: for a moment
+                                                             * (aud_key: until that key is let go) */
 {
     if (f == TRK_DRUM) {
         audition_lane(note);
@@ -364,7 +367,8 @@ UI_SMALL static void kd_aud(uint32_t f, uint32_t note)       /* hear a note or a
     fm1_irq_off();
     trk_note_on(&trk[f % NPART], note, 100);
     fm1_irq_on();
-    kd.aud_on = 1, kd.aud_trk = (uint8_t)f, kd.aud_note = (uint8_t)note, kd.aud_t = 14;
+    kd.aud_on = 1, kd.aud_trk = (uint8_t)f, kd.aud_note = (uint8_t)note, kd.aud_key = 0xFFu;
+    kd.aud_end = fm1_ms + 350u;                     /* (in ms: ui_input runs many times a frame) */
 }
 UI_SMALL static void kd_step_mode(int on)
 {
@@ -396,6 +400,7 @@ UI_SMALL static void kd_step_key(uint32_t k)
     if ((kd_black >> k) & 1u) {
         kd.pen[f] = (uint8_t)kd_black_n(k);
         kd_aud(f, kd_pen_note(f));
+        kd.aud_key = (uint8_t)k;                    /* heard while the black key is held */
         kd_say(kd_pen_name(f), kd_note_col(f, kd_pen_note(f)));
         return;
     }
@@ -491,8 +496,10 @@ UI_SMALL static void kids_input(void)
         lk_r++;
         if (kd.step && (e & 0x80u) && (e & 0x7Fu) < 27u)
             kd_step_key(e & 0x7Fu);
+        else if (!(e & 0x80u) && kd.aud_on && kd.aud_key == (e & 0x7Fu))
+            kd_aud_off();                           /* the black key let go: its sound ends */
     }
-    if (kd.aud_on && !--kd.aud_t)
+    if (kd.aud_on && kd.aud_key == 0xFFu && (int32_t)(fm1_ms - kd.aud_end) >= 0)
         kd_aud_off();
     /* HOME: a tap undoes (again: redoes); held: the next dance */
     if (pressed & hb)
@@ -631,6 +638,8 @@ UI_SMALL static void kids_input(void)
     if ((s = panel_enc(EN_PRESET)) != 0) {
         uint32_t f = song.sel % NTRK;
         kd_load(f, (kd.snd[f] + (s > 0 ? 1u : KD_NSND - 1u)) % KD_NSND);
+        if (f != TRK_DRUM && !song.playing)         /* hear the new sound (the drums: its kick, kd_load) */
+            kd_aud(f, kd.step ? kd_pen_note(f) : (uint32_t)clamp(KD_BASE[f] + 12 * song.octave, 0, 127));
         kd_say(kd_snd_name(f), TE_COL_DEF[f]);
         kd.love_t = 30;                             /* a new sound: hearts */
     }
