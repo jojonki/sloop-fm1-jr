@@ -119,29 +119,80 @@ int main(int argc, char **argv)
     kturn(EN_K2, 3);
     kframes(50);
 
-    /* a ready-made beat starts the music; a tune for the bass friend; chords for the piano friend */
+    /* a ready-made loop for each friend (GLO): drums a beat, it starts the music; the bass a tune; the piano chords */
+    ktap(B_LFO);
     ktap(B_GLO);
     kframes(4);
-    check(kd.beat == 1 && notes_in(TDRUM) > 0 && song.playing, "kids: GLO: a beat (ROCK), and it plays");
+    check(kd.beat == 1 && notes_in(TDRUM) > 0 && song.playing, "kids: GLO on the drums: a beat (ROCK), and it plays");
     shot("kids-beat");
-    ktap(B_SEQ);
-    check(notes_in(&trk[1]) > 0 && kd.tune[1] == 1, "kids: SEQ: a bass tune");
+    ktap(B_SCL);
+    ktap(B_GLO);
+    check(notes_in(&trk[1]) > 0 && kd.tune[1] == 1, "kids: GLO on the bass: a tune");
     ktap(B_FX);
-    ktap(B_SEQ);
-    check(trk[0].step[0].n == 3, "kids: SEQ on the piano friend: chords");
-    kframes(60);
-    shot("kids-dance-jump");
+    ktap(B_GLO);
+    check(trk[0].step[0].n == 3, "kids: GLO on the piano: chords");
+    kframes(30);
+    check(kd.dance == 0 && kd.hy == 0 && kd.arm[0] == 0, "kids: no dance unless asked: the robot stands still while it plays");
+    shot("kids-playing");
+    kkey(20, 4);
+    check(kd.arm[1] > 0 && kd.look > 0, "kids: a key on the right: the robot looks there, raises its right hand");
+    shot("kids-react");
+    kframes(30);
     ktap(B_HOME);
     kframes(40);
-    check(kd.dance == 1, "kids: HOME: the next dance");
-    shot("kids-dance-wave");
+    check(kd.dance == 1, "kids: HOME: dance (JUMP)");
+    shot("kids-dance-jump");
     ktap(B_HOME);
     kframes(37);
+    shot("kids-dance-wave");
+    ktap(B_HOME);
+    kframes(41);
     shot("kids-dance-robot");
     ktap(B_HOME);
     kframes(41);
     shot("kids-dance-spin");
     ktap(B_HOME);
+    check(kd.dance == 0, "kids: HOME: round to no dance");
+
+    /* STEP mode (SEQ): the white keys are the steps, the black keys what they play */
+    ktap(B_PLAY);
+    kframes(5);
+    ktap(B_LFO);
+    ktap(B_GLO); ktap(B_GLO); ktap(B_GLO); ktap(B_GLO); ktap(B_GLO); ktap(B_GLO); ktap(B_GLO);   /* round to no beat */
+    check(kd.beat == 0 && notes_in(TDRUM) == 0, "kids: GLO round to no beat");
+    ktap(B_PLAY);
+    kframes(5);
+    ktap(B_SEQ);
+    check(kd.step && ly_lock == LY_STEP, "kids: SEQ: STEP mode");
+    {
+        uint32_t v = voices_on(&trk[0]);
+        (void)v;
+    }
+    kkey(0, 2), kkey(4, 2), kkey(7, 2), kkey(11, 2);   /* (white keys 1, 3, 5, 7: F3 A3 C4 E4) */
+    check(dstep_has(&TDRUM->dstep[0], 0) && dstep_has(&TDRUM->dstep[2], 0) && dstep_has(&TDRUM->dstep[4], 0) &&
+          dstep_has(&TDRUM->dstep[6], 0), "kids: STEP drums: white keys put kicks on steps 1 3 5 7");
+    kkey(3, 2);                                       /* the 2nd black key: SNARE */
+    check(kd.pen[TRK_DRUM] == 2u - 1u || kd.pen[TRK_DRUM] == 1u, "kids: STEP drums: a black key picks the snare");
+    kkey(2, 2), kkey(9, 2);                           /* white 2, 6 */
+    check(dstep_has(&TDRUM->dstep[1], 2) && dstep_has(&TDRUM->dstep[5], 2), "kids: STEP drums: snares on steps 2 and 6");
+    kkey(2, 2);
+    check(!dstep_has(&TDRUM->dstep[1], 2), "kids: STEP: the same key again takes it off");
+    kframes(20);
+    shot("kids-step-drums");
+    ktap(B_ENV);
+    kkey(1, 2);                                       /* black 1: DO */
+    kkey(0, 2);
+    kkey(8, 2);                                       /* black 4 (C#4): SO */
+    kkey(9, 2);
+    check(trk[2].step[0].time == ST_NOTE && trk[2].step[0].note[0] == 72 && trk[2].step[5].note[0] == 79,
+          "kids: STEP star: DO on step 1, SO on step 6");
+    check(voices_on(&trk[2]) <= NVOICE && song.playing, "kids: STEP: the loop plays from the first step");
+    kframes(20);
+    shot("kids-step-star");
+    ktap(B_SEQ);
+    check(!kd.step && ly_lock == LY_PLAY, "kids: SEQ again: playing the keys");
+    kkey(7, 3);
+    check(1, "kids: keys play again");
 
     /* REC while playing: the star friend records */
     ktap(B_ENV);
@@ -216,7 +267,7 @@ int main(int argc, char **argv)
     fm1_in.buttons = 0;
     kframes(5);
     check(kids_on && ly_bit[LY_FX] == 0, "kids: and back to kids");
-    check(!trk[2].p[P_MUTE] && kd.dance == 0, "kids: the way there and back toggles nothing");
+    check(!trk[2].p[P_MUTE] && kd.dance == 0 && !kd.step, "kids: the way there and back toggles nothing");
 
     /* random use: buttons, keys, knobs */
     {
