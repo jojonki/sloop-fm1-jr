@@ -132,7 +132,21 @@ int main(int argc, char **argv)
     ktap(B_GLO);
     check(trk[0].step[0].n == 3, "kids: GLO on the piano: chords");
     kframes(30);
-    check(kd.dance == 0 && kd.hy == 0 && kd.arm[0] == 0, "kids: no dance unless asked: the robot stands still while it plays");
+    check(kd.dance == 0 && kd.hy == 0, "kids: no dance unless asked (no hop)");
+    {   /* the music moves it: the kick its knees, the snare its head, the hats its antenna, the bass a foot, the piano
+         * its left hand */
+        uint32_t kick = 0, nod = 0, hat = 0, leg = 0, hand = 0, n;
+        char nm[32];
+        for (n = 0; n < 64u; n++) {
+            kframe();
+            kick |= kd.kick, nod |= kd.nod, hat |= kd.hat_t, leg |= kd.leg_t, hand |= kd.hand_t[0];
+            if (n >= 40u && n < 56u && !(n & 1u)) {
+                snprintf(nm, sizeof nm, "kids-move-%02u", n - 40u);
+                ppm(nm);
+            }
+        }
+        check(kick && nod && hat && leg && hand, "kids: the music moves it: knees, head, antenna, feet, hand");
+    }
     shot("kids-playing");
     kkey(20, 4);
     check(kd.arm[1] > 0 && kd.look > 0, "kids: a key on the right: the robot looks there, raises its right hand");
