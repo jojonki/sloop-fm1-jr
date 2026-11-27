@@ -1051,6 +1051,12 @@ static int vis_shown(void);
 static uint8_t vis_on, vis_shown_last, vis_name_t;   /* the visualiser (ui_vis.c): on, drawn last frame, its name's time */
 UI_SMALL static void ui_draw(void)
 {
+#if FELUCCA_KIDS
+    if (kids_on) {
+        kids_draw();
+        return;
+    }
+#endif
     ui.frame++;
     pads_tick();
     if (rec_go) {                                       /* the take started: say so */

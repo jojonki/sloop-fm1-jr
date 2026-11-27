@@ -8,6 +8,10 @@
                                  * less: tools/build.py builds so by itself when the flash is full) */
 #define FELUCCA_LOGO_TEXT 0
 #endif
+#if FELUCCA_KIDS
+/* SLOOP KIDS: the robot instead of the logo (ui_kids.c kids_splash) */
+UI_SMALL static void sloop_splash(void) { kids_splash(); }
+#else
 #if FELUCCA_LOGO_TEXT
 UI_SMALL static void sloop_logo_draw(uint32_t y0)
 {
@@ -64,3 +68,4 @@ UI_SMALL static void sloop_splash(void)
     cv_text(120 - text_w(&FONT_S, "based on felucca") / 2, 18, &FONT_S, "based on felucca", RGB(96, 96, 104));
     cv_blit(0, 202);
 }
+#endif /* FELUCCA_KIDS */

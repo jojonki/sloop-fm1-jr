@@ -216,6 +216,12 @@ UI_SMALL static void ui_leds(void)
     uint8_t nl[FM1_NCOL] = {0}, dl[FM1_NCOL] = {0}, bl[FM1_NCOL] = {0};
     uint32_t k, c, keys, guide, back;
     static uint8_t ready;
+#if FELUCCA_KIDS
+    if (kids_on) {
+        kids_leds();
+        return;
+    }
+#endif
     if (!ready) {
         led_pos_init();
         ready = 1;
@@ -1101,7 +1107,21 @@ UI_SMALL static void remote_poll(void)
     fm1_remote_btn = m;
 }
 
+#if FELUCCA_KIDS
+UI_SMALL static void ui_input_sloop(void);
 UI_SMALL static void ui_input(void)
+{
+    if (kids_combo())                                   /* (ui_kids.c: HOME + SAVE 3 s, the way between) */
+        return;
+    if (kids_on)
+        kids_input();                                   /* the kids' panel */
+    else
+        ui_input_sloop();
+}
+UI_SMALL static void ui_input_sloop(void)
+#else
+UI_SMALL static void ui_input(void)
+#endif
 {
     uint32_t pressed = fm1_input_edges(0), notes = fm1_input_note_edges(), now = fm1_ticks(), id, b, k;
     uint32_t home = btn_hold(&ui.home_t0, B_HOME, now, 1);

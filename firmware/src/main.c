@@ -197,6 +197,9 @@ UI_SMALL static void felucca_init(void)
     layers_init();                            /* the panel's layer buttons for the keys (ui_layers.c) */
     go_home();
     ui.force = 1;
+#if FELUCCA_KIDS
+    kids_enter();                             /* power-on: the kids' panel (HOME + SAVE held 3 s: SLOOP) */
+#endif
 }
 
 UI_SMALL static void fm1_main(void)

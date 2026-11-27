@@ -69,6 +69,9 @@
 #include "ui_layers.c"       /* hold a function button: what the keys and knobs do (TE style) */
 #include "ui_menu.c"
 #include "ui_input.c"
+#if FELUCCA_KIDS
+#include "ui_kids.c"          /* SLOOP KIDS: the kids' panel and the dancing robot */
+#endif
 #ifndef FELUCCA_FLASH
 #define FELUCCA_FLASH 1          /* flash driver + storage.c */
 #endif

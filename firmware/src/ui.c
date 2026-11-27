@@ -93,6 +93,16 @@ static struct {
     uint32_t graph_sig, head_sig, foot_sig, frame;
     uint8_t graph_top;           /* the graph strip's top G_OY rows hold something */
 } ui;
+#ifndef FELUCCA_KIDS
+#define FELUCCA_KIDS 1           /* SLOOP KIDS (ui_kids.c): the kids' panel and screen at power-on; HOME + SAVE held 3 s: SLOOP */
+#endif
+#if FELUCCA_KIDS
+static uint8_t kids_on;
+static int kids_combo(void);
+static void kids_input(void);
+static void kids_leds(void);
+static void kids_draw(void);
+#endif
 
 UI_SMALL static const page_t *cur_page(void) { return &PAGES[ui.page]; }
 static int32_t accel(uint32_t role, int32_t s, int32_t range);   /* ui_input.c */

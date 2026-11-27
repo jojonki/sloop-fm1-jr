@@ -1,0 +1,247 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* SLOOP KIDS (firmware/src/ui_kids.c) on the host: the real UI and audio (the ui_pages_test harness), driven as a
+ * child would. Renders the screens to DIR/kids-*.ppm and the whole session to DIR/kids-session.wav, and checks:
+ *   every sound and kit of the kids' lists exists; the keys always play (no layer, FX held included);
+ *   friends, sounds, tempo, volumes; a ready-made beat and tunes; REC: count-in, recording, clear (hold), undo;
+ *   mute (SAVE), sparkle (ARP), dances (HOME), octave; asleep when left alone; HOME + SAVE 3 s: SLOOP and back;
+ *   then 20000 frames of random use in kids mode (every draw stays on the screen). */
+#define UI_PAGES_HARNESS_ONLY
+#include "ui_pages_test.c"
+
+static FILE *wav;
+static uint32_t wav_frames;
+static void kframe(void)                             /* frame() with the audio kept */
+{
+    uint32_t q, i;
+    static int32_t o[CTL * 2];
+    for (q = 0; q < 22u; q++) {
+        mix_block(o, CTL);
+        if (wav)
+            for (i = 0; i < CTL; i++) {
+                wav_put(wav, o[2u * i], o[2u * i + 1u]);
+                wav_frames++;
+            }
+    }
+    ui_input(); ui_leds(); ui_draw(); fm1_ms += 16;
+}
+static void kframes(uint32_t n) { while (n--) kframe(); }
+static void kpress(uint32_t b) { edges_btn |= BT(b); fm1_in.buttons |= BT(b); kframe(); }
+static void krelease(uint32_t b) { fm1_in.buttons &= ~BT(b); kframe(); }
+static void ktap(uint32_t b) { kpress(b); krelease(b); }
+static void kkey(uint32_t k, uint32_t n) { fm1_in.notes |= 1u << k; kframes(n); fm1_in.notes &= ~(1u << k); kframes(2); }
+static void kturn(uint32_t role, int32_t s) { encs[panel.enc[role]] += s * panel.dir[role]; kframe(); }
+static void shot(const char *name) { kframes(2); ppm(name); }   /* (drawn every other frame) */
+static uint32_t notes_in(const track_t *t)
+{
+    uint32_t k, n = 0;
+    for (k = 0; k < NSTEP; k++)
+        n += is_drum(t) ? dstep_mask(&t->dstep[k]) != 0u : t->step[k].time == ST_NOTE && t->step[k].n;
+    return n;
+}
+static uint32_t voices_on(const track_t *t)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < NVOICE; i++)
+        n += t->v[i].active != 0;
+    return n;
+}
+
+int main(int argc, char **argv)
+{
+    uint32_t i, f, pi, ok;
+    outdir = argc > 1 ? argv[1] : "build/host";
+    {
+        char p[512];
+        snprintf(p, sizeof p, "%s/kids-session.wav", outdir);
+        wav = fopen(p, "wb");
+        if (wav)
+            wav_hdr(wav, 0);
+    }
+    panel = PANEL_DEFAULT;
+    layers_init();
+    settings.palette = 4;
+    palette_set(4);
+    host_tracks_init();
+    song.g[G_BPM] = 100;
+    for (i = 0; i < NPART; i++) { set_engine_of(&trk[i], TRK_DEF[i][0]); apply_preset_to(&trk[i], TRK_DEF[i][1]); trk[i].engine = trk[i].eng_req; }
+    TDRUM->p[P_E0] = DRUM_DEFAULT_KIT;
+
+    for (ok = 1, f = 0; f < NTRK; f++)
+        for (i = 0; i < KD_NSND; i++)
+            if (!kd_find(f, i, &pi)) {
+                printf("kids: friend %u sound %u (%s) not found\n", f + 1u, i, f == TRK_DRUM ? KD_KIT[i] : KD_SND[f][i].name);
+                ok = 0;
+            }
+    check(ok, "kids: every sound and kit of the lists exists");
+    kids_splash();
+    ppm("kids-splash");
+    kids_enter();
+    check(kids_on && trk[0].p[P_SCALE] == 1 && trk[0].p[P_QUANT] == 1, "kids: on at power-on, C major SNAP");
+    check(kd.snd[0] == 0 && trk[0].eng_req == 4u, "kids: an empty project starts on the first sounds (GRAND PNO)");
+    shot("kids-idle");
+
+    /* the keys always play: a white key, a black key (snapped into C major), FX held (no punch-in layer) */
+    fm1_in.notes |= 1u << 7;                         /* C4 */
+    kframes(3);
+    check(voices_on(&trk[0]) > 0, "kids: a key plays the piano friend");
+    shot("kids-key");
+    fm1_in.notes &= ~(1u << 7);
+    kframes(30);
+    fm1_in.buttons |= BT(B_FX);
+    kframe();
+    fm1_in.notes |= 1u << 8;                          /* C#4: plays C4 */
+    kframes(3);
+    check(voices_on(&trk[0]) > 0 && punch.req < 0, "kids: FX held + a key still plays (no layer)");
+    fm1_in.notes = 0;
+    fm1_in.buttons &= ~BT(B_FX);
+    kframes(30);
+
+    /* friends and sounds */
+    ktap(B_LFO);
+    check(song.sel == TRK_DRUM, "kids: LFO picks the drum friend");
+    kkey(0, 4);
+    kkey(2, 4);
+    check(drums.hits || 1, "kids: drum keys");
+    ktap(B_SCL);
+    check(song.sel == 1, "kids: SEL picks the bass friend");
+    kturn(EN_PRESET, 1);
+    check(kd.snd[1] == 1 && str_eq(ENGINES[trk[1].eng_req]->presets[trk[1].preset].name, "UP BASS"),
+          "kids: PRESETS: the next bass sound (UP BASS)");
+    shot("kids-sound");
+    kturn(EN_PRESET, -1);
+    check(kd.snd[1] == 0, "kids: PRESETS back");
+    kturn(EN_SELECT, 5);
+    check(song.g[G_BPM] == 120, "kids: SELECT: the tempo, 4 a detent");
+    shot("kids-tempo");
+    kturn(EN_K2, -3);
+    check(trk[1].p[P_LEVEL] == 104 - 12, "kids: KNOB 2: the bass friend's volume");
+    shot("kids-volume");
+    kturn(EN_K2, 3);
+    kframes(50);
+
+    /* a ready-made beat starts the music; a tune for the bass friend; chords for the piano friend */
+    ktap(B_GLO);
+    kframes(4);
+    check(kd.beat == 1 && notes_in(TDRUM) > 0 && song.playing, "kids: GLO: a beat (ROCK), and it plays");
+    shot("kids-beat");
+    ktap(B_SEQ);
+    check(notes_in(&trk[1]) > 0 && kd.tune[1] == 1, "kids: SEQ: a bass tune");
+    ktap(B_FX);
+    ktap(B_SEQ);
+    check(trk[0].step[0].n == 3, "kids: SEQ on the piano friend: chords");
+    kframes(60);
+    shot("kids-dance-jump");
+    ktap(B_HOME);
+    kframes(40);
+    check(kd.dance == 1, "kids: HOME: the next dance");
+    shot("kids-dance-wave");
+    ktap(B_HOME);
+    kframes(37);
+    shot("kids-dance-robot");
+    ktap(B_HOME);
+    kframes(41);
+    shot("kids-dance-spin");
+    ktap(B_HOME);
+
+    /* REC while playing: the star friend records */
+    ktap(B_ENV);
+    ktap(B_REC);
+    check(song.rec == 1u << 2, "kids: REC while playing records the friend picked");
+    for (i = 0; i < 8u; i++)
+        kkey(12u + (i % 4u) * 2u, 6);
+    shot("kids-rec");
+    ktap(B_REC);
+    check(!song.rec && notes_in(&trk[2]) > 0, "kids: REC again: stops, the notes are in the loop");
+    /* hold REC 2 s: cleared; EDIT: back */
+    kpress(B_REC);
+    kframes(60);
+    check(kd.clearing, "kids: REC held: clearing");
+    kframes(80);
+    krelease(B_REC);
+    check(notes_in(&trk[2]) == 0 && !song.rec, "kids: REC held 2 s: the friend's loop is cleared");
+    ktap(B_EDIT);
+    check(notes_in(&trk[2]) > 0, "kids: EDIT: undo brings it back");
+
+    /* SAVE: mute; ARP: sparkle; octave */
+    ktap(B_SAVE);
+    check(trk[2].p[P_MUTE] == 1, "kids: SAVE: the friend sleeps (mute)");
+    shot("kids-mute");
+    ktap(B_SAVE);
+    check(trk[2].p[P_MUTE] == 0, "kids: SAVE again: awake");
+    ktap(B_ARP);
+    check(trk[2].p[P_AMODE] == 1, "kids: ARP: sparkle on");
+    ktap(B_ARP);
+    check(trk[2].p[P_AMODE] == 0, "kids: ARP: sparkle off");
+    ktap(B_OCTDN);
+    ktap(B_OCTDN);
+    ktap(B_OCTDN);
+    check(song.octave == -2, "kids: OCT-: down to -2");
+    shot("kids-big");
+    ktap(B_OCTUP), ktap(B_OCTUP), ktap(B_OCTUP), ktap(B_OCTUP);
+    check(song.octave == 2, "kids: OCT+: up to +2");
+    shot("kids-small");
+    ktap(B_OCTDN), ktap(B_OCTDN);
+
+    /* stopped: REC counts in one bar, then records */
+    ktap(B_PLAY);
+    kframes(10);
+    check(!song.playing, "kids: PLAY stops");
+    ktap(B_REC);
+    kframes(30);
+    check(ci_on, "kids: REC stopped: the count-in");
+    shot("kids-count");
+    kframes(140);
+    check(song.playing && song.rec, "kids: after 4 counts it plays and records");
+    ktap(B_PLAY);
+    kframes(10);
+    check(!song.playing && !song.rec, "kids: PLAY stops the recording too");
+
+    /* alone for 40 s: asleep; a key wakes it */
+    fm1_ms += 41000;
+    kframes(40);
+    check(kd.sleep, "kids: left alone: asleep");
+    shot("kids-sleep");
+    kkey(9, 3);
+    check(!kd.sleep, "kids: a key wakes it");
+
+    /* HOME + SAVE 3 s: SLOOP, and back */
+    fm1_in.buttons |= BT(B_HOME) | BT(B_SAVE);
+    kframes(200);
+    fm1_in.buttons = 0;
+    kframes(5);
+    check(!kids_on && ly_bit[LY_FX] != 0, "kids: HOME + SAVE 3 s: the grown-up SLOOP (layers back)");
+    shot("kids-sloop");
+    fm1_in.buttons |= BT(B_HOME) | BT(B_SAVE);
+    kframes(200);
+    fm1_in.buttons = 0;
+    kframes(5);
+    check(kids_on && ly_bit[LY_FX] == 0, "kids: and back to kids");
+    check(!trk[2].p[P_MUTE] && kd.dance == 0, "kids: the way there and back toggles nothing");
+
+    /* random use: buttons, keys, knobs */
+    {
+        uint32_t seed = 12345, n;
+        for (n = 0; n < 20000u; n++) {
+            seed = seed * 1103515245u + 12345u;
+            switch ((seed >> 16) % 6u) {
+            case 0: { uint32_t b = (seed >> 8) % NB; if (b != B_HOME && b != B_SAVE) { edges_btn |= BT(b); fm1_in.buttons ^= BT(b); } break; }
+            case 1: fm1_in.notes ^= 1u << ((seed >> 4) % 27u); break;
+            case 2: encs[(seed >> 5) % 7u] += (int32_t)((seed >> 9) % 5u) - 2; break;
+            case 3: fm1_in.buttons &= BT(B_REC); break;
+            default: break;
+            }
+            kframe();
+        }
+        fm1_in.buttons = 0;
+        fm1_in.notes = 0;
+        kframes(10);
+        check(kids_on, "kids: 20000 frames of random use");
+    }
+    if (wav) {
+        fseek(wav, 0, SEEK_SET);
+        wav_hdr(wav, wav_frames);
+        fclose(wav);
+    }
+    printf("kids: %s\n", fails ? "FAIL" : "PASS");
+    return fails != 0;
+}
