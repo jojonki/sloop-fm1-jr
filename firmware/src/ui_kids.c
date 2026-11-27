@@ -23,7 +23,7 @@
  *                   tapped: one by chance for a bar
  *   GLO             a ready-made loop for the friend (drums: 7 beats; the others: 3 tunes), then none
  *   ARP             sparkle: the friend's arpeggiator on / off
- *   SAVE            the friend goes to sleep (mute) / wakes up
+ *   SAVE            the friend goes to sleep (mute) / wakes up; held: the friend alone (solo), held again: all
  *   HOME            tapped: undo (again: redo); held: the robot dances: off, JUMP, WAVE, ROBOT, SPIN
  *   OCT- / OCT+     lower / higher (both: back to the middle)
  *
@@ -113,6 +113,8 @@ static struct {
     uint32_t fx_seen;                               /* the effects last seen playing (punch_on_mask) */
     uint8_t fx_pop;                                 /* the label shows their names */
     uint32_t home_t0, edit_t0, fx_end;
+    uint8_t save_on;                                /* SAVE down (since save_t0) */
+    uint32_t save_t0;
     uint32_t rec_t0, idle_ms, step_sess;
     uint8_t rec_prev, wait_prev;
     uint8_t aud_on, aud_trk, aud_note, aud_key;     /* a note heard from the UI (a sound picked), the black key holding it
@@ -169,6 +171,11 @@ UI_SMALL static uint32_t kd_rand(void)
 {
     kd.rnd = kd.rnd * 1664525u + 1013904223u;
     return kd.rnd >> 16;
+}
+/* a friend asleep: muted (SAVE), or another one alone (SAVE held: solo) */
+static int kd_asleep(uint32_t k)
+{
+    return trk[k & 3u].p[P_MUTE] || (song.solo && !((song.solo >> (k & 3u)) & 1u));
 }
 UI_SMALL static void kd_say(const char *s, uint16_t c)
 {
@@ -435,7 +442,7 @@ UI_SMALL static void kd_step_key(uint32_t k)
     }
     fm1_irq_on();
     if (pen != 0xFFu) {
-        if (!song.playing || t->p[P_MUTE])          /* (asleep: heard now, the loop will not) */
+        if (!song.playing || kd_asleep(f))          /* (asleep: heard now, the loop will not) */
             kd_aud(f, pen);
         if (!song.playing)
             transport_req = 1;                      /* the first step: the loop starts, it is heard at once */
@@ -517,6 +524,35 @@ UI_SMALL static void kids_input(void)
         kd.home_on = 0;
         if (undo_swap(undo.valid && undo.undone))
             kd_say("UNDO", C_WHITE), kd.surprise = 10;
+    }
+    /* SAVE: a tap, the friend goes to sleep / wakes up (when one is alone: all wake up); held: the friend alone (solo),
+     * the others asleep (held again: all awake) */
+    {
+        uint32_t sb = 1u << panel.btn[B_SAVE], f = song.sel % NTRK;
+        if (pressed & sb)
+            kd.save_on = 1, kd.save_t0 = fm1_ms;
+        if (kd.save_on && (fm1_in.buttons & sb) && fm1_ms - kd.save_t0 >= 600u) {
+            kd.save_on = 0;
+            if (song.solo == 1u << f) {
+                song.solo = 0;
+                kd_say("ALL AWAKE!", C_WHITE);
+            } else {
+                song.solo = (uint8_t)(1u << f);
+                trk[f].p[P_MUTE] = 0;
+                kd_say("SOLO!", TE_COL_DEF[f]);
+                kd.star_t = 30;
+            }
+        }
+        if (kd.save_on && !(fm1_in.buttons & sb)) {
+            kd.save_on = 0;
+            if (song.solo) {
+                song.solo = 0;
+                kd_say("ALL AWAKE!", C_WHITE);
+            } else {
+                trk[f].p[P_MUTE] = (int16_t)!trk[f].p[P_MUTE];
+                kd_say(trk[f].p[P_MUTE] ? "ZZZ..." : "HELLO!", TE_COL_DEF[f]);
+            }
+        }
     }
     /* EDIT, TRANSFORM: held, the keys are the 27 effects (seq.c key_down, the FX layer), each while its key is held; a
      * tap: a transformation picked by chance for a bar */
@@ -614,10 +650,6 @@ UI_SMALL static void kids_input(void)
         case B_SCL: track_select(1); break;
         case B_ENV: track_select(2); break;
         case B_LFO: track_select(3); break;
-        case B_SAVE:                                /* the friend goes to sleep / wakes up */
-            t->p[P_MUTE] = (int16_t)!t->p[P_MUTE];
-            kd_say(t->p[P_MUTE] ? "ZZZ..." : "HELLO!", TE_COL_DEF[song.sel % NTRK]);
-            break;
         case B_GLO:                                 /* a ready-made loop for the friend */
             if (song.sel == TRK_DRUM) {
                 kd.beat = (uint8_t)((kd.beat + 1u) % (KD_NBEAT + 1u));
@@ -661,7 +693,7 @@ UI_SMALL static void kids_input(void)
     if ((s = panel_enc(EN_PRESET)) != 0) {
         uint32_t f = song.sel % NTRK;
         kd_load(f, (kd.snd[f] + (s > 0 ? 1u : KD_NSND - 1u)) % KD_NSND);
-        if (f == TRK_DRUM || !song.playing || trk[f].p[P_MUTE])   /* hear the new sound (asleep too; the drums
+        if (f == TRK_DRUM || !song.playing || kd_asleep(f))   /* hear the new sound (asleep too; the drums
                                                                      * always: a kit's kick, the row's sound in STEP) */
             kd_aud(f, kd.step ? kd_pen_note(f) : f == TRK_DRUM ? 0u
                                               : (uint32_t)clamp(KD_BASE[f] + 12 * song.octave, 0, 127));
@@ -714,14 +746,14 @@ UI_SMALL static void kids_leds(void)
     const track_t *t = TSEL;
     int32_t ph = kd_playhead(t);
     for (k = 0; k < 4u; k++) {                      /* (a friend asleep: its button breathes slowly, mostly off) */
-        if (trk[k].p[P_MUTE])
+        if (kd_asleep(k))
             led_put(k == song.sel ? nl : dl, panel.btn[FB[k]], (fm1_ms % 1500u) < 300u);
         else
             led_put(k == song.sel ? nl : dl, panel.btn[FB[k]], 1);
     }
     led_put(nl, panel.btn[B_PLAY], play_led() || (ci_on && ci_u % BEAT_U < BEAT_U / 4u));
     led_put(nl, panel.btn[B_REC], song.rec != 0u || ((rec_wait || ci_on) && blink) || (kd.clearing && ((fm1_ms / 50u) & 1u)));
-    led_put(t->p[P_MUTE] ? nl : dl, panel.btn[B_SAVE], 1);
+    led_put(t->p[P_MUTE] || (song.solo && (fm1_ms / 250u) & 1u) ? nl : dl, panel.btn[B_SAVE], 1);   /* (solo: blinks) */
     led_put(!is_drum(t) && t->p[P_AMODE] ? nl : dl, panel.btn[B_ARP], 1);
     led_put(kd.step ? nl : dl, panel.btn[B_SEQ], 1);
     led_put(kd.dance ? nl : dl, panel.btn[B_HOME], 1);
@@ -1004,7 +1036,7 @@ UI_SMALL static void kd_robot(uint32_t beat, uint32_t ph)
             sway = (kd.fall & 2u) ? 8 : -8, arm[0] = arm[1] = 300;
         else if (lying)
             arm[0] = arm[1] = 256;
-    } else if (song.playing && kd.dance && !t->p[P_MUTE]) {
+    } else if (song.playing && kd.dance && !kd_asleep(song.sel)) {
         switch (kd.dance) {
         case 1:                                     /* JUMP: up between the beats, down on them */
             lift += h * 16 / 256;
@@ -1098,7 +1130,7 @@ UI_SMALL static void kd_robot(uint32_t beat, uint32_t ph)
     kr_rrect(-30 + fo, -132, 30 + fo, -96, 3, C_BLACK);   /* the face: a screen */
     {
         int32_t lk = kd.look + fo, ey = -118, e;
-        int sleepy = kd.sleep || t->p[P_MUTE], blink = (fm1_ms + 1700u) % 3300u < 130u;
+        int sleepy = kd.sleep || kd_asleep(song.sel), blink = (fm1_ms + 1700u) % 3300u < 130u;
         for (e = -1; e <= 1; e += 2) {
             int32_t ex = e * 13 + lk;
             if (lying) {                            /* dizzy: x x */
@@ -1162,7 +1194,7 @@ UI_SMALL static void kd_grid_step(void)
     for (j = 0; j < 11u; j++) {
         int32_t y = 36 + (int32_t)j * 16;
         uint32_t note = f == TRK_DRUM ? KD_PEN_LANE[j] : KD_BASE[f % NPART] + KD_PENTA[j] + 12 * song.octave;
-        uint16_t rc = t->p[P_MUTE] ? KD_MUTE_COL : kd_note_col(f, note);   /* (asleep: grey) */
+        uint16_t rc = kd_asleep(f) ? KD_MUTE_COL : kd_note_col(f, note);   /* (asleep: grey) */
         if (j == pen) {
             cv_rect(0, y - 1, 240, 16, RGB(44, 44, 50));
             cv_rect(0, y - 1, 44, 16, C_WHITE);
@@ -1211,7 +1243,7 @@ UI_SMALL static void kd_grid_step(void)
     }
     if (kd.pop_t && kd.pop == KP_TEXT) {
         kd_big(120, 218, kd.pop_txt, 1, kd.pop_col);
-    } else if (t->p[P_MUTE]) {                      /* asleep: say so, and how to wake it */
+    } else if (kd_asleep(f)) {                      /* asleep: say so, and how to wake it */
         cv_rect(0, 214, 240, 26, KD_MUTE_BG);
         kd_big(120, 218, "ZZZ  SAVE = WAKE UP", 1, C_WHITE);
     } else {
@@ -1260,7 +1292,7 @@ UI_SMALL static void kd_clock(uint32_t beat, uint32_t ph)
         kd_circle(120, KD_CY, 104 + (6 - kd.bar_t) * 2, rgb565_scale(C_WHITE, kd.bar_t, 6u));
     for (f = 0; f < NTRK; f++) {
         const track_t *t = &trk[f];
-        uint16_t fc = t->p[P_MUTE] ? KD_MUTE_COL : TE_COL_DEF[f];   /* (asleep: grey) */
+        uint16_t fc = kd_asleep(f) ? KD_MUTE_COL : TE_COL_DEF[f];   /* (asleep: grey) */
         if (f == song.sel)
             kd_circle(120, KD_CY, KD_RING[f], rgb565_scale(TE_COL_DEF[f], 1u, 2u));
         for (s = 0; s < 16u; s++) {
@@ -1406,8 +1438,8 @@ UI_SMALL static void kd_scene(void)
         kd_clock(beat, ph);
         if (!ci_on)
             kd_robot(beat, ph);
-        if ((kd.sleep || TSEL->p[P_MUTE]) && ((fm1_ms / 600u) & 1u))   /* asleep, or the friend muted */
-            kd_big(152, KD_CY - 36, TSEL->p[P_MUTE] ? "Zz" : "Z", 2, C_WHITE);
+        if ((kd.sleep || kd_asleep(song.sel)) && ((fm1_ms / 600u) & 1u))   /* asleep, or the friend muted */
+            kd_big(152, KD_CY - 36, kd_asleep(song.sel) ? "Zz" : "Z", 2, C_WHITE);
         kd_label();
     }
     if (fm1_in.buttons & (1u << panel.btn[B_EDIT]))
@@ -1417,7 +1449,9 @@ UI_SMALL static void kd_scene(void)
     for (k = 0; k < 4u; k++) {
         int32_t bx = 4 + (int32_t)k * 34;
         uint16_t c = TE_COL_DEF[k];
-        if (trk[k].p[P_MUTE]) {                     /* asleep: grey, crossed out */
+        if ((song.solo >> k) & 1u)                  /* alone (solo): a white frame round it */
+            cv_rect(bx - 2, 0, 34, 28, C_WHITE);
+        if (kd_asleep(k)) {                         /* asleep: grey, crossed out */
             cv_rect(bx, 2, 30, 24, k == song.sel ? c : KD_MUTE_COL);
             cv_rect(bx + 2, 4, 26, 20, KD_MUTE_BG);
             kd_icon(k, bx + 15, 14, KD_MUTE_COL, KD_MUTE_BG);
@@ -1470,7 +1504,7 @@ UI_SMALL static void kd_update(void)
         if (kd.cell_t[i])
             kd.cell_t[i]--;
         if (ph != kd.last_ph[i] && ph >= 0 && ph < 16) {
-            if (kd_step_on(&trk[i], (uint32_t)ph, &n) && !trk[i].p[P_MUTE]) {
+            if (kd_step_on(&trk[i], (uint32_t)ph, &n) && !kd_asleep(i)) {
                 kd.cell_t[i] = 8;
                 kd.cell_s[i] = (uint8_t)ph;
             }
@@ -1480,13 +1514,13 @@ UI_SMALL static void kd_update(void)
     }
     /* the music moves the robot, a part per friend: the piano its left hand, the star its right (higher for a higher
      * note), the bass its feet, the drums its knees (kick), its head (snare, clap) and its antenna (hats) */
-    if (!trk[0].p[P_MUTE] && (hit & 1u))
+    if (!kd_asleep(0) && (hit & 1u))
         kd.arm[0] = (int16_t)clamp(180 + ((int32_t)vis_note[0] - 48) * 8, 180, 480), kd.hand_t[0] = 6;
-    if (!trk[2].p[P_MUTE] && (hit & 4u))
+    if (!kd_asleep(2) && (hit & 4u))
         kd.arm[1] = (int16_t)clamp(180 + ((int32_t)vis_note[2] - 60) * 8, 180, 480), kd.hand_t[1] = 6;
-    if (!trk[1].p[P_MUTE] && (hit & 2u))
+    if (!kd_asleep(1) && (hit & 2u))
         kd.leg ^= 1u, kd.leg_t = 5;
-    if (!TDRUM->p[P_MUTE]) {
+    if (!kd_asleep(TRK_DRUM)) {
         if (pad_lit[0] >= 5u || pad_lit[1] >= 5u)
             kd.kick = 8;
         if (pad_lit[2] >= 5u || pad_lit[3] >= 5u || pad_lit[8] >= 5u)

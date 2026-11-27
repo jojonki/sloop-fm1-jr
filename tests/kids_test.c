@@ -315,6 +315,18 @@ int main(int argc, char **argv)
     }
     ktap(B_SAVE);
     check(trk[2].p[P_MUTE] == 0, "kids: SAVE again: awake");
+    khold(B_SAVE);
+    check(song.solo == 4u && !trk_silent(&trk[2]) && trk_silent(&trk[0]) && trk_silent(TDRUM) && kd_asleep(1),
+          "kids: SAVE held: the star friend alone (solo), the others asleep");
+    shot("kids-solo");
+    ktap(B_FX);
+    check(song.sel == 0 && song.solo == 4u, "kids: (another friend picked: still solo)");
+    ktap(B_SAVE);
+    check(song.solo == 0 && !trk[0].p[P_MUTE] && !trk_silent(&trk[0]), "kids: SAVE tapped while one is alone: all awake");
+    ktap(B_ENV);
+    khold(B_SAVE);
+    khold(B_SAVE);
+    check(song.solo == 0 && !trk_silent(&trk[2]) && !trk_silent(TDRUM), "kids: SAVE held again: all awake");
     ktap(B_ARP);
     check(trk[2].p[P_AMODE] == 1, "kids: ARP: sparkle on");
     ktap(B_ARP);
