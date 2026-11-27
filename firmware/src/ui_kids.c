@@ -16,7 +16,8 @@
  *   PLAY            play / stop
  *   REC             record into the loop (stopped: 4 counts, then it records); hold: clear the friend's loop
  *   SEQ             STEP mode on / off: the friend's grid full screen, a row per sound (drums: 11 sounds; the others:
- *                   do re mi so la over 2 octaves) and 16 steps; the black keys pick the row, the white keys put a
+ *                   do re mi so la over 2 octaves), top down as the black keys left to right, and 16 steps; the
+ *                   black keys pick the row, the white keys put a
  *                   step on it / take it off
  *   EDIT            TRANSFORM: held, the keys are the 27 effects (each while its key is held), the robot transformed;
  *                   tapped: one by chance for a bar
@@ -1111,9 +1112,9 @@ UI_SMALL static void kd_robot(uint32_t beat, uint32_t ph)
 /* a step's cell: the steps grouped by four (a beat), the play head's column lit */
 UI_SMALL static int32_t kd_col_x(uint32_t s, int32_t x0, int32_t w) { return x0 + (int32_t)s * w + (int32_t)(s / 4u); }
 
-/* STEP mode: the friend picked, full screen. A row per sound (the drums: 11 sounds, kick at the bottom; the others:
- * do re mi so la over two octaves, high at the top), 16 steps. The black keys pick the row (from the left: the bottom
- * row up), the white keys put a step on it or take it off. */
+/* STEP mode: the friend picked, full screen. A row per sound (the drums: 11 sounds, kick at the top; the others:
+ * do re mi so la over two octaves, low at the top), 16 steps. The black keys pick the row in the same order (from
+ * the left: the top row down), the white keys put a step on it or take it off. */
 UI_SMALL static void kd_grid_step(void)
 {
     uint32_t f = song.sel % NTRK, s, j, pen = kd.pen[f] % 11u;
@@ -1122,7 +1123,7 @@ UI_SMALL static void kd_grid_step(void)
     char lb[6];
     cv_rect(0, 30, 240, 210, C_BLACK);
     for (j = 0; j < 11u; j++) {
-        int32_t y = 36 + (10 - (int32_t)j) * 16;
+        int32_t y = 36 + (int32_t)j * 16;
         uint32_t note = f == TRK_DRUM ? KD_PEN_LANE[j] : KD_BASE[f % NPART] + KD_PENTA[j] + 12 * song.octave;
         uint16_t rc = kd_note_col(f, note);
         if (j == pen) {
