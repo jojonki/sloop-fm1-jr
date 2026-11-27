@@ -109,6 +109,11 @@ static struct {
     int16_t arm[2], joy, surprise;
     uint8_t hand_t[2], kick, nod, leg_t, leg, hat_t;   /* what the music does to it: a hand, the knees, the head, a foot */
     int8_t ant;                                     /* the antenna's lean (the hats) */
+    int8_t turn;                                    /* which way it faces: -10 left .. 10 right */
+    uint8_t fall, fall_dir;                         /* falling over: frames left (66 .. 0), which way */
+    uint8_t star_t, love_t, wink_t, mash, bar_seen; /* star eyes (the whole band), hearts (a new sound), a wink; keys
+                                                     * mashed (it falls); the friends heard in this bar */
+    uint32_t last_bar;
     int8_t look;
     uint8_t act[NTRK];
     uint8_t cell_t[NTRK], cell_s[NTRK];             /* the step that just played: it pops */
@@ -500,6 +505,16 @@ UI_SMALL static void kids_input(void)
         if (kd.hy == 0)
             kd.hv = 60;
         kd.joy = 10;
+        kd.turn = (int8_t)clamp(kd.look * 3, -10, 10);   /* it turns to the keys */
+        {
+            uint32_t n = 0, m = notes;
+            for (; m; m &= m - 1u)
+                n++;
+            n = kd.mash + 8u * (n > 4u ? 4u : n);
+            kd.mash = (uint8_t)(n > 255u ? 255u : n);
+            if (kd.mash >= 48u && !kd.fall)          /* mashed: it falls over */
+                kd.fall = 66, kd.fall_dir = (uint8_t)(kd.look < 0), kd.mash = 0;
+        }
     }
     while (lk_r != lk_w) {                           /* STEP mode: the keys (seq.c key_down) */
         uint32_t e = lk_q[lk_r % LKQ];
@@ -620,9 +635,12 @@ UI_SMALL static void kids_input(void)
         uint32_t f = song.sel % NTRK;
         kd_load(f, (kd.snd[f] + (s > 0 ? 1u : KD_NSND - 1u)) % KD_NSND);
         kd_say(kd_snd_name(f), TE_COL_DEF[f]);
+        kd.love_t = 30;                             /* a new sound: hearts */
     }
     if ((s = panel_enc(EN_SELECT)) != 0) {
         char b[12] = "SPEED ";
+        if (song.g[G_BPM] < 180 && song.g[G_BPM] + 4 * s >= 180 && !kd.fall)
+            kd.fall = 66, kd.fall_dir = 0;          /* too fast: it falls over */
         song.g[G_BPM] = (int16_t)clamp(song.g[G_BPM] + 4 * s, 60, 180);
         fmt_int(b + 6, song.g[G_BPM]);
         kd_say(b, C_WHITE);
@@ -709,10 +727,16 @@ UI_SMALL static void kids_leds(void)
 
 
 /* -------------------------------------------------------------- drawing --- */
-/* the robot's place and size: feet at (kd_cx, kd_by), scale kd_sx / kd_sy (1/256; x shrinks as it spins) */
-static int32_t kd_cx, kd_by, kd_sx, kd_sy;
-UI_SMALL static int32_t KX(int32_t x) { return kd_cx + x * kd_sx / 256; }
-UI_SMALL static int32_t KY(int32_t y) { return kd_by + y * kd_sy / 256; }
+/* the robot's place and size: its feet at (kd_cx, kd_by), scale kd_sx / kd_sy (1/256; x shrinks as it spins), kd_oy
+ * added to every y (along its own up: a dip, a nod), kd_rot a quarter turn (1: lying, head to the right; 3: to the
+ * left). Robot coordinates: x across, y up is negative, 0 at its feet */
+static int32_t kd_cx, kd_by, kd_sx, kd_sy, kd_oy, kd_rot;
+UI_SMALL static void kd_xf(int32_t x, int32_t y, int32_t *X, int32_t *Y)
+{
+    int32_t xs = x * kd_sx / 256, ys = (y + kd_oy) * kd_sy / 256;
+    *X = kd_cx + (kd_rot == 1 ? -ys : kd_rot == 3 ? ys : xs);
+    *Y = kd_by + (kd_rot == 1 ? xs : kd_rot == 3 ? -xs : ys);
+}
 UI_SMALL static uint16_t kd_light(uint16_t c) { return (uint16_t)(((c & 0xF7DEu) >> 1) + 0x7BEFu); }   /* halfway to white */
 UI_SMALL static uint16_t kd_dark(uint16_t c) { return rgb565_scale(c, 1u, 2u); }
 UI_SMALL static void kd_ell(int32_t cx, int32_t cy, int32_t rx, int32_t ry, uint16_t c)   /* filled ellipse */
@@ -746,18 +770,22 @@ UI_SMALL static void kd_rrect(int32_t x0, int32_t y0, int32_t x1, int32_t y1, in
 }
 UI_SMALL static void kr_rrect(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t r, uint16_t c)   /* robot coords */
 {
-    kd_rrect(KX(x0), KY(y0), KX(x1), KY(y1), r * kd_sx / 256, c);
+    int32_t a, b, e, f, t;
+    kd_xf(x0, y0, &a, &b);
+    kd_xf(x1, y1, &e, &f);
+    if (b > f)
+        t = b, b = f, f = t;
+    kd_rrect(a, b, e, f, r * kd_sx / 256, c);
 }
-UI_SMALL static void kr_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c)                  /* robot coords */
-{
-    int32_t a = KX(x0), b = KX(x1), t;
-    if (a > b)
-        t = a, a = b, b = t;
-    cv_rect(a, KY(y0), b - a + 1, KY(y1) - KY(y0) + 1, c);
-}
+UI_SMALL static void kr_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c) { kr_rrect(x0, y0, x1, y1, 0, c); }
 UI_SMALL static void kr_ell(int32_t x, int32_t y, int32_t r, uint16_t c)
 {
-    kd_ell(KX(x), KY(y), r * kd_sx / 256, r * kd_sy / 256, c);
+    int32_t X, Y, rx = r * kd_sx / 256, ry = r * kd_sy / 256;
+    kd_xf(x, y, &X, &Y);
+    if (kd_rot & 1)
+        kd_ell(X, Y, ry, rx, c);
+    else
+        kd_ell(X, Y, rx, ry, c);
 }
 UI_SMALL static void kd_thick(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t r, uint16_t c)
 {
@@ -765,6 +793,13 @@ UI_SMALL static void kd_thick(int32_t x0, int32_t y0, int32_t x1, int32_t y1, in
     n = n / 2 + 1;
     for (i = 0; i <= n; i++)
         te_disc(x0 + dx * i / n, y0 + dy * i / n, r, c);
+}
+UI_SMALL static void kr_thick(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t r, uint16_t c)   /* robot coords */
+{
+    int32_t a, b, e, f;
+    kd_xf(x0, y0, &a, &b);
+    kd_xf(x1, y1, &e, &f);
+    kd_thick(a, b, e, f, r, c);
 }
 /* text from the small font, k times as big, centred on cx */
 UI_SMALL static void kd_big(int32_t cx, int32_t y, const char *s, int32_t k, uint16_t c)
@@ -873,14 +908,28 @@ UI_SMALL static void kd_circle(int32_t cx, int32_t cy, int32_t r, uint16_t c)   
     for (i = 0; i < 1024u; i += 16u)
         cv_rect(cx + ((SINE[i] * r) >> 15), cy - ((SINE[(i + 256u) & 1023u] * r) >> 15), 2, 2, c);
 }
+/* a heart (love), a cross (dizzy): the robot's eyes */
+UI_SMALL static void kr_heart(int32_t x, int32_t y, uint16_t c)
+{
+    int32_t k;
+    kr_ell(x - 3, y - 2, 3, c);
+    kr_ell(x + 3, y - 2, 3, c);
+    for (k = 0; k < 6; k++)
+        kr_rect(x - 6 + k, y - 1 + k, x + 6 - k, y + k, c);
+}
 UI_SMALL static void kd_robot(uint32_t beat, uint32_t ph)
 {
     uint16_t col = TE_COL_DEF[song.sel % NTRK], eye = C_WHITE;
-    int32_t S = 108 - song.octave * 8, lift = kd.hy / 16, dip = 0, sway = 0, back = 0, i;
+    int32_t S = 108 - song.octave * 8, lift = kd.hy / 16, dip = 0, sway = 0, back = 0, i, fo;
     int32_t arm[2] = {40, 40}, h = (int32_t)(4u * ph * (256u - ph) / 256u);   /* h: 0 on the beat .. 256 between */
-    int32_t sx = S;
+    int32_t sx = S, lying = kd.fall > 18u && kd.fall <= 56u;
     const track_t *t = TSEL;
-    if (song.playing && kd.dance && !t->p[P_MUTE]) {
+    if (kd.fall) {                                  /* falling: it wobbles, lies flat, gets up */
+        if (kd.fall > 56u)
+            sway = (kd.fall & 2u) ? 8 : -8, arm[0] = arm[1] = 300;
+        else if (lying)
+            arm[0] = arm[1] = 256;
+    } else if (song.playing && kd.dance && !t->p[P_MUTE]) {
         switch (kd.dance) {
         case 1:                                     /* JUMP: up between the beats, down on them */
             lift += h * 16 / 256;
@@ -894,10 +943,11 @@ UI_SMALL static void kd_robot(uint32_t beat, uint32_t ph)
             arm[!(beat & 1u)] = 90;
             lift += h * 4 / 256;
             break;
-        case 3: {                                   /* ROBOT: a pose a beat, no in-between */
+        case 3: {                                   /* ROBOT: a pose a beat, no in-between, turning left, right */
             static const int16_t POSE[4][2] = {{256, 20}, {20, 256}, {512, 140}, {140, 512}};
             arm[0] = POSE[beat & 3u][0];
             arm[1] = POSE[beat & 3u][1];
+            kd.turn = (int8_t)((beat & 1u) ? 10 : -10);
             if (ph < 48u)
                 dip = 3;
             break;
@@ -917,67 +967,101 @@ UI_SMALL static void kd_robot(uint32_t beat, uint32_t ph)
     } else if (kd.sleep) {
         dip = 5, arm[0] = arm[1] = 10;
     }
-    for (i = 0; i < 2; i++)
-        if (kd.arm[i] > arm[i])
-            arm[i] = kd.arm[i];
+    if (!kd.fall)
+        for (i = 0; i < 2; i++)
+            if (kd.arm[i] > arm[i])
+                arm[i] = kd.arm[i];
     kd_sy = S;
     kd_sx = sx;
+    kd_oy = 0;
+    kd_rot = lying ? (kd.fall_dir ? 3 : 1) : 0;
     kd_cx = 120 + sway;
-    kd_by = 170 - lift * S / 256;
+    kd_by = 170;
+    if (lying) {                                    /* on its side, on the floor, in the middle */
+        kd_cx = 120 + (kd.fall_dir ? 74 : -74) * S / 256;
+        kd_by = 170 - 46 * S / 256;
+    }
+    fo = kd.turn;                                   /* turned: the face, the ears, the knobs to that side */
+    kd_oy = -lift;
     dip += kd.kick;                                 /* the kick: the knees bend */
     for (i = 0; i < 2; i++) {                       /* legs and feet; the bass stamps, a foot at a time, green */
         int32_t side = i ? 1 : -1, up = kd.leg_t && kd.leg == (uint32_t)i ? kd.leg_t : 0;
         uint16_t fc = up ? TE_COL_DEF[1] : KD_LIMB;
-        kr_rect(side * 14 - 8, -8 - up, side * 14 + 8, -up, fc);
+        kr_rect(side * 14 - 8 + fo / 2, -8 - up, side * 14 + 8 + fo / 2, -up, fc);
         kr_rect(side * 14 - 3, -36 + dip, side * 14 + 3, -8 - up, KD_LIMB);
     }
-    kd_by += dip * S / 256;                         /* everything above the knees dips */
+    kd_oy += dip;                                   /* everything above the knees dips */
     for (i = 0; i < 2; i++) {                       /* arms: 0 down .. 512 up */
         int32_t side = i ? 1 : -1, a = arm[i], L = 30;
-        int32_t x0 = KX(side * 32), y0 = KY(-74);
-        int32_t x1 = x0 + side * ((SINE[a & 1023] * L) >> 15) * kd_sx / 256;
-        int32_t y1 = y0 + ((SINE[(a + 256) & 1023] * L) >> 15) * kd_sy / 256;
-        kd_thick(x0, y0, x1, y1, 3 * kd_sy / 256 + 1, KD_LIMB);
-        kd_ell(x1, y1, 7 * kd_sx / 256, 7 * kd_sy / 256, kd.hand_t[i] ? TE_COL_DEF[i ? 2 : 0] : KD_BODY);   /* (the piano's
-                                                     * hand blue, the star's yellow) */
+        int32_t hx = side * (32 + ((SINE[a & 1023] * L) >> 15)), hy = -74 + ((SINE[(a + 256) & 1023] * L) >> 15);
+        kr_thick(side * 32, -74, hx, hy, 3 * S / 256 + 1, KD_LIMB);
+        kr_ell(hx, hy, 7, kd.hand_t[i] ? TE_COL_DEF[i ? 2 : 0] : KD_BODY);   /* (the piano's hand blue, the star's yellow) */
     }
     kr_rrect(-32, -84, 32, -34, 4, KD_BODY);        /* body; its chest: a knob per friend, lit while it plays */
     if (!back)
         for (i = 0; i < 4; i++) {
-            kr_ell(-18 + i * 12, -58, 5, kd.act[i] ? TE_COL_DEF[i] : KD_LINE);
+            kr_ell(-18 + i * 12 + fo / 2, -58, 5, kd.act[i] ? TE_COL_DEF[i] : KD_LINE);
             if (!kd.act[i])
-                kr_ell(-18 + i * 12, -58, 3, KD_BODY);
+                kr_ell(-18 + i * 12 + fo / 2, -58, 3, KD_BODY);
         }
     kr_rect(-6, -90, 6, -84, KD_LIMB);              /* neck, ears (the friend's colour), head; the snare: a nod */
-    kd_by += kd.nod * S / 256;
-    kr_ell(-42, -112, 7, col);
-    kr_ell(42, -112, 7, col);
+    kd_oy += kd.nod;
+    kr_ell(-42 + fo * 3 / 2, -112, 7, col);
+    kr_ell(42 + fo * 3 / 2, -112, 7, col);
     kr_rrect(-38, -140, 38, -88, 5, KD_BODY);
-    kd_thick(KX(0), KY(-140), KX(kd.ant), KY(-154), 1, KD_LIMB);   /* the antenna: the hats lean it; white while the */
-    kr_ell(kd.ant * 5 / 4, -158, 6, kd.hat_t ? TE_COL_DEF[3] : kd.act[song.sel % NTRK] ? C_WHITE : col);   /* friend plays */
+    kr_thick(fo / 2, -140, kd.ant + fo / 2, -154, 1, KD_LIMB);   /* the antenna: the hats lean it; white while the */
+    kr_ell(kd.ant * 5 / 4 + fo / 2, -158, 6, kd.hat_t ? TE_COL_DEF[3] : kd.act[song.sel % NTRK] ? C_WHITE : col);   /* friend plays */
     if (back)
         return;
-    kr_rrect(-30, -132, 30, -96, 3, C_BLACK);       /* the face: a screen */
+    kr_rrect(-30 + fo, -132, 30 + fo, -96, 3, C_BLACK);   /* the face: a screen */
     {
-        int32_t lk = kd.look, ey = -118, e;
+        int32_t lk = kd.look + fo, ey = -118, e;
         int sleepy = kd.sleep || t->p[P_MUTE], blink = (fm1_ms + 1700u) % 3300u < 130u;
         for (e = -1; e <= 1; e += 2) {
             int32_t ex = e * 13 + lk;
-            if (kd.surprise)
+            if (lying) {                            /* dizzy: x x */
+                kr_thick(ex - 5, ey - 5, ex + 5, ey + 5, 1, eye);
+                kr_thick(ex - 5, ey + 5, ex + 5, ey - 5, 1, eye);
+            } else if (kd.surprise || kd.fall)
                 kr_rrect(ex - 6, ey - 8, ex + 6, ey + 8, 2, eye);
-            else if (sleepy || blink)
+            else if (kd.love_t)                     /* a new sound: hearts */
+                kr_heart(ex, ey, RGB(255, 90, 130));
+            else if (kd.star_t) {                   /* the whole band plays: star eyes (below) */
+            }
+            else if (sleepy || blink || (kd.wink_t && e > 0))
                 kr_rect(ex - 6, ey + 2, ex + 6, ey + 4, eye);
             else if (kd.joy) {                      /* playing: ^ ^ */
-                kd_thick(KX(ex - 6), KY(ey + 3), KX(ex), KY(ey - 4), 1, eye);
-                kd_thick(KX(ex), KY(ey - 4), KX(ex + 6), KY(ey + 3), 1, eye);
+                kr_thick(ex - 6, ey + 3, ex, ey - 4, 1, eye);
+                kr_thick(ex, ey - 4, ex + 6, ey + 3, 1, eye);
             } else
                 kr_rrect(ex - 4, ey - 6, ex + 4, ey + 6, 2, eye);
+            if (kd.star_t && !kd.love_t && !lying && !kd.fall) {
+                int32_t X, Y;
+                kd_xf(ex, ey, &X, &Y);
+                kd_star(X, Y, 8 * S / 256 + 2, 0, RGB(255, 220, 60));
+            }
         }
-        if (kd.joy && !sleepy)                      /* singing while the child plays, else a line of a smile */
+        if (lying)                                  /* the mouth: wobbly when dizzy, O surprised, open singing, a smile */
+            for (e = -8; e <= 8; e += 2)
+                kr_rect(lk / 2 + e, -104 + ((e & 2) ? 2 : 0), lk / 2 + e + 1, -103 + ((e & 2) ? 2 : 0), eye);
+        else if (kd.surprise || kd.fall || kd.star_t)
+            kr_ell(lk / 2, -104, 4, kd.star_t ? col : eye);
+        else if (kd.joy && !sleepy)
             kr_rect(lk / 2 - 5, -108, lk / 2 + 5, -100, col);
         else
             kr_rect(lk / 2 - 7, -104, lk / 2 + 7, -102, eye);
     }
+    if (lying) {                                    /* dizzy stars going round its head */
+        int32_t X, Y, k;
+        kd_xf(0, -150, &X, &Y);
+        for (k = 0; k < 3; k++) {
+            uint32_t a = fm1_ms / 3u + (uint32_t)k * 341u;
+            kd_star(X + ((SINE[a & 1023u] * 18) >> 15), Y - 10 + ((SINE[(a + 256u) & 1023u] * 6) >> 15), 5, 0,
+                    RGB(255, 220, 60));
+        }
+    }
+    kd_rot = 0;
+    kd_oy = 0;
 }
 
 /* a step's cell: the steps grouped by four (a beat), the play head's column lit */
@@ -1221,8 +1305,7 @@ UI_SMALL static void kd_update(void)
                 kd.cell_t[i] = 8;
                 kd.cell_s[i] = (uint8_t)ph;
             }
-            if (!ph && i == TRK_DRUM)
-                kd.bar_t = 6;
+
         }
         kd.last_ph[i] = (int8_t)ph;
     }
@@ -1254,8 +1337,45 @@ UI_SMALL static void kd_update(void)
     if (kd.hat_t)
         kd.hat_t--;
     kd.ant = (int8_t)(kd.ant * 3 / 4);
+    kd.bar_seen |= (uint8_t)hit;
+    if (song.playing) {                             /* a bar begins: the outside flashes; the whole band played the
+                                                     * bar before: star eyes, hands up, a hop; else a wink */
+        uint32_t b;
+        kd_phase(&b);
+        if (b / 4u != kd.last_bar) {
+            kd.last_bar = b / 4u;
+            kd.bar_t = 6;
+            if ((kd.bar_seen & 15u) == 15u) {
+                kd.star_t = 24;
+                kd.arm[0] = kd.arm[1] = 512;
+                if (!kd.hy)
+                    kd.hv = 70;
+            } else if (kd.bar_seen) {
+                kd.wink_t = 6;
+            }
+            kd.bar_seen = 0;
+        }
+    } else {
+        kd.last_bar = 0xFFFFFFFFu;
+        kd.bar_seen = 0;
+    }
     if (kd.bar_t)
         kd.bar_t--;
+    if (kd.star_t)
+        kd.star_t--;
+    if (kd.love_t)
+        kd.love_t--;
+    if (kd.wink_t)
+        kd.wink_t--;
+    kd.mash = (uint8_t)(kd.mash * 13u / 16u);
+    if (kd.fall) {
+        if (--kd.fall == 18u) {                     /* up again, with a hop */
+            kd.hv = 70;
+            kd.surprise = 10;
+        }
+    }
+    if (!kd.joy && kd.turn && kd.dance != 3u)       /* back to the front */
+        kd.turn = (int8_t)(kd.turn > 0 ? kd.turn - 1 : kd.turn + 1);
     if (kd.key_t)
         kd.key_t--;
     if (kd.hy || kd.hv) {

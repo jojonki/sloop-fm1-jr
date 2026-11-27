@@ -227,6 +227,42 @@ int main(int argc, char **argv)
     ktap(B_EDIT);
     check(notes_in(&trk[2]) > 0, "kids: EDIT: undo brings it back");
 
+    /* the big moves: it turns to the keys, hearts for a new sound, star eyes when the whole band plays, it falls over
+     * when the keys are mashed, and gets up again */
+    kframes(40);
+    fm1_in.notes |= 1u << 1;
+    kframes(3);
+    check(kd.turn < 0, "kids: a key on the left: it turns left");
+    shot("kids-turn");
+    fm1_in.notes = 0;
+    kframes(40);
+    kturn(EN_PRESET, 1);
+    kframes(2);
+    check(kd.love_t > 0, "kids: a new sound: heart eyes");
+    shot("kids-love");
+    kturn(EN_PRESET, -1);
+    {
+        uint32_t n, star = 0;
+        for (n = 0; n < 200u && !star; n++) {
+            kframe();
+            star = kd.star_t > 15u;
+        }
+        check(star, "kids: the four friends play: star eyes on the next bar");
+        shot("kids-star");
+    }
+    for (i = 0; i < 6u; i++) {                       /* both hands on the keys, again and again */
+        fm1_in.notes = 0x5555555u;
+        kframes(2);
+        fm1_in.notes = 0;
+        kframes(2);
+    }
+    check(kd.fall > 0, "kids: keys mashed: it falls over");
+    while (kd.fall > 40u)
+        kframe();
+    shot("kids-fall");
+    kframes(80);
+    check(!kd.fall, "kids: and gets up again");
+
     /* SAVE: mute; ARP: sparkle; octave */
     ktap(B_SAVE);
     check(trk[2].p[P_MUTE] == 1, "kids: SAVE: the friend sleeps (mute)");
