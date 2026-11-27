@@ -388,10 +388,14 @@ int main(int argc, char **argv)
         fm1_in.notes &= ~(1u << 14);
         kframes(4);
         check(punch_on_mask() == ((1u << PX_REV) | (1u << PX_CRUSH)), "kids: one key let go: its effect alone ends");
+        kframes(60);
+        check(kd.pop_t && str_eq(kd.pop_txt, "REVERSE+CRUSH"), "kids: the label follows: the two left, shown while held");
+        shot("kids-fx-two");
         fm1_in.notes = 0;
         kframes(30);
         check(punch_on_mask() == 0 && punch.cur < 0 && punch_aux[0].cur < 0 && punch_aux[1].cur < 0,
               "kids: all let go: the mix comes back");
+        check(!kd.pop_t, "kids: and the names go");
         krelease(B_EDIT);
     }
     ktap(B_EDIT);

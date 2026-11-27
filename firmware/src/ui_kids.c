@@ -111,6 +111,7 @@ static struct {
     uint8_t home_on, edit_on, edit_key;             /* HOME, EDIT down (since home_t0 / edit_t0); a key with EDIT */
     int8_t fx;                                      /* the transformation (an effect, -1 none) asked by EDIT tapped */
     uint32_t fx_seen;                               /* the effects last seen playing (punch_on_mask) */
+    uint8_t fx_pop;                                 /* the label shows their names */
     uint32_t home_t0, edit_t0, fx_end;
     uint32_t rec_t0, idle_ms, step_sess;
     uint8_t rec_prev, wait_prev;
@@ -172,6 +173,7 @@ UI_SMALL static uint32_t kd_rand(void)
 UI_SMALL static void kd_say(const char *s, uint16_t c)
 {
     str_cpy(kd.pop_txt, s, sizeof kd.pop_txt);
+    kd.fx_pop = 0;
     kd.pop = KP_TEXT;
     kd.pop_col = c;
     kd.pop_t = 45;
@@ -544,10 +546,13 @@ UI_SMALL static void kids_input(void)
             fm1_irq_on();
             kd.fx = -1;
         }
-        {   /* an effect begins: the names of all playing (up to three: LOW+ECHO+GATE), in the newest one's colour */
+        {   /* the effects change: the names of all playing (up to three: LOW+ECHO+GATE), in the newest one's colour
+             * (one let go: the others' names; all let go: the label goes); shown as long as they play */
             uint32_t m = punch_on_mask(), nw = m & ~kd.fx_seen, i;
-            kd.fx_seen = m;
-            if (nw) {
+            if (m != kd.fx_seen && !m) {
+                if (kd.fx_pop && kd.pop == KP_TEXT)
+                    kd.pop_t = 0;
+            } else if (m != kd.fx_seen) {
                 char b[32];
                 b[0] = 0;
                 for (i = 0; i < PUNCH_NFX; i++)
@@ -556,10 +561,14 @@ UI_SMALL static void kids_input(void)
                             str_cpy(b + str_len(b), "+", sizeof b - str_len(b));
                         str_cpy(b + str_len(b), PUNCH_NAME[i], sizeof b - str_len(b));
                     }
-                for (i = 0; !((nw >> i) & 1u); i++)
+                for (i = 0; !(((nw ? nw : m) >> i) & 1u); i++)
                     ;
-                kd_say(b, KD_FAMCOL[KD_FXFAM[i]]);
+                if (nw || kd.fx_pop)                /* (one let go: only if its names are still shown) */
+                    kd_say(b, nw ? KD_FAMCOL[KD_FXFAM[i]] : kd.pop_col), kd.fx_pop = 1;
+            } else if (m && kd.fx_pop && kd.pop == KP_TEXT && kd.pop_t < 10u) {
+                kd.pop_t = 10;
             }
+            kd.fx_seen = m;
         }
     }
     /* REC: a tap records (or stops recording); held 2 s: the friend's loop is cleared (the tap undone first) */
@@ -1359,8 +1368,10 @@ UI_SMALL static void kd_fxmap(void)                 /* a strip along the bottom:
                 continue;
             c = KD_FAMCOL[KD_FXFAM[fx]];
             lit = (on >> fx) & 1u;
+            if (on && !lit)                         /* (effects playing: the others darker, the ones held stand out) */
+                c = rgb565_scale(c, 1u, 2u);
             if (!black) {
-                cv_rect(x, 196, 14, 44, lit ? C_WHITE : kd_light(c));
+                cv_rect(x, 196, 14, 44, lit ? C_WHITE : on ? c : kd_light(c));
                 kd_fxicon((uint32_t)fx, x + 2, 227, lit ? c : C_BLACK);
             } else {
                 cv_rect(x - 1, 196, 14, 26, C_BLACK);
