@@ -375,8 +375,12 @@ int main(int argc, char **argv)
         kpress(B_EDIT);
         fm1_in.notes |= 1u << 14;                    /* LOW */
         kframes(4);
+        check(punch_kind(PX_REV) == PK_ADD && punch_kind(PX_CRUSH) == PK_ADD, "kids: LOW held: the rest would join");
         fm1_in.notes |= 1u << 9;                     /* REVERSE: the engine; LOW moves to a slot */
         kframes(4);
+        check(punch_kind(PX_STOP) == PK_SWAP && punch_kind(PX_CRUSH) == PK_ADD,
+              "kids: REVERSE held: STOP would take its place, CRUSH would join");
+        shot("kids-fx-one");
         fm1_in.notes |= 1u << 19;                    /* CRUSH */
         kframes(4);
         fm1_in.notes |= 1u << 23;                    /* GATE: a 4th */
@@ -384,6 +388,7 @@ int main(int argc, char **argv)
         check(punch.req == PX_REV && punch_on_mask() == ((1u << PX_REV) | (1u << PX_LPF) | (1u << PX_CRUSH)),
               "kids: EDIT + three keys: three effects at once, not a 4th");
         check(punch_aux[0].cur >= 0 && punch_aux[1].cur >= 0, "kids: (the two slots play)");
+        check(punch_kind(PX_GATE) == PK_NONE && punch_kind(PX_STOP) == PK_SWAP, "kids: three: only a swap is left");
         shot("kids-fx-three");
         fm1_in.notes &= ~(1u << 14);
         kframes(4);
@@ -396,6 +401,14 @@ int main(int argc, char **argv)
         check(punch_on_mask() == 0 && punch.cur < 0 && punch_aux[0].cur < 0 && punch_aux[1].cur < 0,
               "kids: all let go: the mix comes back");
         check(!kd.pop_t, "kids: and the names go");
+        fm1_in.notes |= (1u << 14) | (1u << 19) | (1u << 23);   /* LOW, CRUSH, GATE: three of no ring */
+        kframes(4);
+        fm1_in.notes |= 1u << 9;                     /* REVERSE: no room: nothing */
+        kframes(4);
+        check(punch_on_mask() == ((1u << PX_LPF) | (1u << PX_CRUSH) | (1u << PX_GATE)) && punch_kind(PX_REV) == PK_NONE,
+              "kids: three without a ring effect: a ring one does nothing");
+        fm1_in.notes = 0;
+        kframes(30);
         krelease(B_EDIT);
     }
     ktap(B_EDIT);

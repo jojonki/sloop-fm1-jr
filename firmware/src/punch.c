@@ -614,6 +614,19 @@ static uint32_t punch_on_mask(void)
             m |= 1u << punch_aux[i].req;
     return m;
 }
+/* what a key would do now, with these effects playing (the screen shows it): PK_ADD joins them (fewer than three, and
+ * not a second ring effect), PK_SWAP takes the place of the ring effect playing, PK_NONE nothing (three already) */
+enum { PK_NONE, PK_ADD, PK_SWAP };
+static uint32_t punch_kind(int32_t fx)
+{
+    uint32_t m = punch_on_mask(), n = 0;
+    int ring = punch.req >= 0 && !px_stereo(punch.req);
+    for (; m; m &= m - 1u)
+        n++;
+    if (!px_stereo(fx) && ring)
+        return PK_SWAP;
+    return n < 3u ? PK_ADD : PK_NONE;
+}
 /* a key with EDIT held: its effect on, beside the others (3 at most) */
 static void punch_key_down(int32_t fx, uint32_t kb)
 {
@@ -627,8 +640,10 @@ static void punch_key_down(int32_t fx, uint32_t kb)
             punch_aux[i].keybit = kb;
             return;
         }
+    if (punch_kind(fx) == PK_NONE)                 /* three already (a ring effect takes the place of the ring one) */
+        return;
     if (!px_stereo(fx) || punch.req < 0) {          /* a ring effect, or the engine free: the engine */
-        if (punch.req >= 0 && px_stereo(punch.req))   /* (what it plays moves to a slot, if one is free) */
+        if (punch.req >= 0 && px_stereo(punch.req))   /* (what it plays moves to a slot: one is free) */
             for (i = 0; i < PUNCH_AUX; i++)
                 if (punch_aux[i].req < 0) {
                     punch_aux[i].req = punch.req;
@@ -642,7 +657,7 @@ static void punch_key_down(int32_t fx, uint32_t kb)
     for (i = 0; i < PUNCH_AUX; i++)
         if (punch_aux[i].req < 0)
             break;
-    if (i == PUNCH_AUX)                             /* three already: a 4th key does nothing */
+    if (i == PUNCH_AUX)
         return;
     punch_aux[i].req = (int8_t)fx;
     punch_aux[i].keybit = kb;

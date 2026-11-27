@@ -759,7 +759,8 @@ UI_SMALL static void kids_leds(void)
         for (keys = 0, i = 0; i < PUNCH_NFX; i++)
             if ((m >> i) & 1u)
                 keys |= 1u << punch_key_of_fx(i);
-        dim = 0x7FFFFFFu;
+            else if (punch_kind((int32_t)i) != PK_NONE)   /* (the keys that would do something: dim; three: none) */
+                dim |= 1u << punch_key_of_fx(i);
     }
     for (k = 0; k < 27u; k++) {
         led_put(nl, 14u + k, (int)((keys >> k) & 1u));
@@ -1357,8 +1358,15 @@ UI_SMALL static void kd_fxicon(uint32_t fx, int32_t x, int32_t y, uint16_t c)
 }
 UI_SMALL static void kd_fxmap(void)                 /* a strip along the bottom: the robot stays in sight */
 {
-    uint32_t k, pass, on = punch_on_mask();        /* (the effects playing: white) */
+    uint32_t k, pass, kind, n, on = punch_on_mask();   /* (the effects playing: white) */
     cv_rect(0, 194, 240, 46, C_BLACK);
+    for (n = 0, k = on; k; k &= k - 1u)
+        n++;
+    for (k = 0; k < 3u; k++)                        /* three places: one filled an effect playing */
+        if (k < n)
+            cv_rect(206 + (int32_t)k * 11, 184, 8, 8, C_WHITE);
+        else
+            cv_rect(206 + (int32_t)k * 11, 184, 8, 8, KD_LINE), cv_rect(207 + (int32_t)k * 11, 185, 6, 6, C_BLACK);
     for (pass = 0; pass < 2u; pass++)               /* white keys, then black keys over them */
         for (k = 0; k < 27u; k++) {
             int32_t fx = punch_fx_of_key(k), x = kd_kx[k], black = (int32_t)((kd_black >> k) & 1u);
@@ -1368,15 +1376,19 @@ UI_SMALL static void kd_fxmap(void)                 /* a strip along the bottom:
                 continue;
             c = KD_FAMCOL[KD_FXFAM[fx]];
             lit = (on >> fx) & 1u;
-            if (on && !lit)                         /* (effects playing: the others darker, the ones held stand out) */
-                c = rgb565_scale(c, 1u, 2u);
-            if (!black) {
-                cv_rect(x, 196, 14, 44, lit ? C_WHITE : on ? c : kd_light(c));
-                kd_fxicon((uint32_t)fx, x + 2, 227, lit ? c : C_BLACK);
+            kind = on && !lit ? punch_kind(fx) : PK_ADD;   /* (effects playing: what the others would do) */
+            if (!black) {                           /* held: white; joins: as before; takes the ring one's place:
+                                                     * dark, its icon light; nothing: grey, no icon */
+                cv_rect(x, 196, 14, 44, lit ? C_WHITE : kind == PK_ADD ? kd_light(c)
+                                                   : kind == PK_SWAP ? rgb565_scale(c, 1u, 3u) : KD_MUTE_BG);
+                if (kind != PK_NONE)
+                    kd_fxicon((uint32_t)fx, x + 2, 227, lit ? c : kind == PK_SWAP ? kd_light(c) : C_BLACK);
             } else {
                 cv_rect(x - 1, 196, 14, 26, C_BLACK);
-                cv_rect(x, 196, 12, 24, lit ? C_WHITE : rgb565_scale(c, 2u, 3u));
-                kd_fxicon((uint32_t)fx, x + 1, 205, lit ? c : C_WHITE);
+                cv_rect(x, 196, 12, 24, lit ? C_WHITE : kind == PK_ADD ? rgb565_scale(c, 2u, 3u)
+                                                   : kind == PK_SWAP ? rgb565_scale(c, 1u, 4u) : KD_MUTE_BG);
+                if (kind != PK_NONE)
+                    kd_fxicon((uint32_t)fx, x + 1, 205, lit ? c : kind == PK_SWAP ? kd_light(c) : C_WHITE);
             }
         }
 }
